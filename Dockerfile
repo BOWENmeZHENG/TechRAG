@@ -20,7 +20,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
 COPY data/quicktest ./data/quicktest
-RUN .venv/bin/techrag-ingest data/quicktest
+# Name the index here and in ENTRYPOINT, so the image does not depend on the CLI's default paths.
+RUN .venv/bin/techrag-ingest data/quicktest --index-dir .index/quicktest
 
 # Runtime stage: only the virtualenv, the index and the cached model.
 FROM python:3.12-slim
@@ -41,4 +42,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
 
 # Listen on all interfaces so the published port is reachable from the host.
-ENTRYPOINT ["techrag-serve", "--host", "0.0.0.0"]
+ENTRYPOINT ["techrag-serve", "--host", "0.0.0.0", "--index-dir", ".index/quicktest"]

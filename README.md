@@ -489,8 +489,9 @@ Builds the API image and the web UI image and starts them alongside an Ollama co
 web UI is on `http://localhost:8080` (nginx serves the built React app from [web/](web/) and
 forwards `/api/*` to the API), and the API is on `http://localhost:8000` (see
 [Serve](#4-serve) for the endpoints). The image runs
-`techrag-ingest` on [data/quicktest/](data/quicktest/) at build time, so the index and the embedding model are
-baked in and the container needs no network access to the Hugging Face Hub at runtime.
+`techrag-ingest` on the [sample documents](#sample-documents) at build time and serves that index
+(`.index/quicktest`), so the index and the embedding model are baked in and the container needs no
+network access to the Hugging Face Hub at runtime.
 Rebuild (`docker compose up --build`) after changing the docs in `data/quicktest/`.
 
 - `/ask` needs the Ollama model to be pulled into the `ollama` service, as above. It is stored
@@ -511,6 +512,25 @@ docker run --rm -p 8000:8000 techrag --ollama-url http://host.docker.internal:11
 `host.docker.internal` works on Docker Desktop; on Linux add
 `--add-host host.docker.internal:host-gateway`.
 
+### Sample documents
+
+[data/quicktest/](data/quicktest/) holds five short, fictional company documents, so the image
+builds from a fresh clone without the benchmark or access to the DVC remote. They are for checking
+that the app works, not for measuring retrieval or answer quality (see [Results](#results) for
+that).
+
+| Document | Example question |
+| --- | --- |
+| [hr/parental_leave.md](data/quicktest/hr/parental_leave.md) | What is our parental leave policy? |
+| [hr/time_off.md](data/quicktest/hr/time_off.md) | How many vacation days do I get? |
+| [engineering/deployments.md](data/quicktest/engineering/deployments.md) | How do I roll back a bad release? |
+| [engineering/incident_response.md](data/quicktest/engineering/incident_response.md) | How fast must we respond to a SEV1? |
+| [it/security.md](data/quicktest/it/security.md) | My laptop was stolen, what should I do? |
+
+CI builds both images, starts the API and web containers without Ollama, and checks through the web
+UI's proxy that the parental leave question ranks `hr/parental_leave.md` first. Keep that true when
+you edit these documents.
+
 ## Development
 
 ```sh
@@ -524,6 +544,7 @@ uv run ruff check    # lint
 .index/            Indexes built by techrag-ingest (versioned by DVC, not git)
 data/subsets/      Benchmark subsets built by techrag-subset (versioned by DVC, not git)
 data/external/     Downloaded datasets, e.g. EnterpriseRAG-Bench (git-ignored)
+data/quicktest/    Fictional sample documents that the Docker image indexes
 dvc.yaml           Pipeline: benchmark to subsets to indexes; dvc.lock records what it built
 params.yaml        Seed and sizes for the subset stages; chunking and embedding model for ingest
 docs/              Notes on the EnterpriseRAG-Bench data and question types
@@ -553,7 +574,7 @@ src/techrag/
     metrics.py       Metrics and the agent trace to log to MLflow from a run's records
     compare.py       Paired comparison of two result files with a bootstrap CI
 tests/
-.github/workflows/ CI: ruff and pytest
+.github/workflows/ CI: ruff and pytest; Docker image builds and a search smoke test
 Dockerfile         Image with the index and embedding model baked in
 docker-compose.yml Web UI and API, plus an Ollama server
 ```
