@@ -20,3 +20,36 @@ jobs:
       - run: uv run ruff check
 
       - run: uv run pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash # fail a step when any command in a pipe fails
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the API and web images
+        run: docker compose build techrag web
+
+      # Without Ollama: its image is large, and search does not need it.
+      - name: Start the API and web containers
+        run: |
+          docker compose up -d --wait --wait-timeout 180 --no-deps techrag
+          docker compose up -d --wait --wait-timeout 60 --no-deps web
+
+      # Through the web container, so its nginx proxy to the API is covered too. The retries give
+      # nginx, which has no healthcheck, time to start listening.
+      - name: Smoke-test search
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors \
+            http://localhost:8080/api/healthz
+          curl --fail --silent --show-error http://localhost:8080/api/search \
+            -H 'Content-Type: application/json' \
+            -d '{"query": "What is our parental leave policy?", "k": 1}' |
+            jq --exit-status '.results[0].source == "hr/parental_leave.md"'
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs
