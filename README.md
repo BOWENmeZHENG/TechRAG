@@ -6,25 +6,23 @@ when it has enough evidence to answer.
 
 On 500 questions from [EnterpriseRAG-Bench](#reasoning-rag-on-enterpriserag-bench), the agent
 **scored 41% higher than single-shot RAG** (0.745 vs. 0.529; 95% bootstrap CI for the +0.215 gain:
-+0.176 to +0.256) with the same model and index, at about 1.6 times the time per question. It led on
-8 of 10 question types, tied on one and trailed slightly on one. Scores come from an LLM judge on a
++0.176 to +0.256) with the same model and index, at about 1.6 times the time per question. The
+reported results use an off-the-shelf `qwen3.5:9b`. Scores come from an LLM judge on a
 2,723-document subset of the roughly 512k-document corpus ([full results](#results)).
 
-- **Framework-free agent:** a [bounded tool-use loop](#how-the-agent-works) over `search` and
-  `read_doc`, with step, context and duplicate-call limits. The model is prompted to flag
-  conflicting documents and to say when evidence is missing; the reported results use an
-  off-the-shelf `qwen3.5:9b`.
-- **Controlled evaluation:** paired comparison with a single-shot baseline, an
-  [LLM judge](#grade-answers) with a self-test, per-type scores and bootstrap confidence intervals.
-- **Traceable experiments:** validated [run manifests](#run-manifest),
-  [MLflow tracking](#track-runs-in-mlflow) and
-  [DVC-versioned data and indexes](#version-data-and-indexes-with-dvc).
-- **Deployable retrieval toolkit:** [dense (FAISS), BM25 and hybrid search](#core-rag-toolkit) with
-  cited, single-shot answers from a CLI, a [FastAPI service](#4-serve) and a React web UI, packaged
-  with [Docker Compose](#docker) and tested in GitHub Actions CI.
-
-[docs/enterprise-rag-bench.md](docs/enterprise-rag-bench.md) explains the dataset and each
-question type.
+- **Framework-free agent:** the model is given two tools, `search` to find relevant passages and
+  `read_doc` to read a full document page by page. It calls them in a
+  bounded loop with step, context and duplicate-call limits, and is prompted
+  to flag conflicting documents and to say when evidence is missing.
+- **Head-to-head evaluation:** the agent and a single-shot baseline answer the same questions, and
+  an LLM judge scores each answer against a checklist of expected facts. A self-test checks the
+  judge on answers whose scores are already known. Results are broken down by question type.
+- **Traceable experiments:** each baseline and agent run saves a validated run manifest of its
+  settings, code commit and data versions. MLflow logs scores, results and agent traces so runs can
+  be compared in a browser, and DVC versions the data subsets and search indexes in S3, linking each
+  result to the data behind it.
+- **Containerized deployment:** an app for the agent built with FastAPI, React and nginx, run with
+  Docker Compose and smoke-tested in GitHub Actions CI.
 
 ## Workflow
 
