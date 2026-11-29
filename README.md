@@ -4,7 +4,7 @@
 reasoning LLM directs its own research: it decides what to search for, which documents to read and
 when it has enough evidence to answer.
 
-On 500 questions from [EnterpriseRAG-Bench](#reasoning-rag-on-enterpriserag-bench), the agent
+On 500 questions from [EnterpriseRAG-Bench](#evaluation), the agent
 **scored 41% higher than single-shot RAG** (0.745 vs. 0.529; 95% bootstrap CI for the +0.215 gain:
 +0.176 to +0.256) with the same model and index, at about 1.6 times the time per question. The
 reported results use an off-the-shelf `qwen3.5:9b`. Scores come from an LLM judge on a
@@ -97,267 +97,63 @@ Pull the model that answers, researches and judges (needs Ollama installed and r
 ollama pull qwen3.5:9b
 ```
 
-## Reasoning RAG on EnterpriseRAG-Bench
+## Evaluation
 
-By default, `qwen3.5:9b` on [Ollama](https://ollama.com) answers, researches and judges, and the
-commands share defaults, so the steps run in order with no flags. Requires the dataset (under
-`data/external/EnterpriseRAG-Bench`, git-ignored) and the model from [Setup](#setup).
+The 500 questions of EnterpriseRAG-Bench come in ten types, from direct lookups to questions that
+need many documents or have no answer in the corpus; see
+[docs/enterprise-rag-bench.md](docs/enterprise-rag-bench.md). An LLM judge scores each answer
+against the question's checklist of facts: the share of facts stated (completeness), or 0 if the
+answer contradicts the reference or makes a forbidden claim.
 
-### The questions
-
-The 500 questions come in ten types, which differ in what makes them hard:
-
-| Type | Count | Gold docs | Tests |
-| --- | ---: | ---: | --- |
-| `basic` | 175 | 1 | A direct lookup |
-| `semantic` | 125 | 1 | Phrasing with little keyword overlap |
-| `intra_document_reasoning` | 40 | 1 | Combining distant sections of one document |
-| `project_related` | 40 | 2–9 | Aggregating several documents of a project |
-| `constrained` | 30 | 1–2 | Qualifiers (date, region, customer) pick one of several similar documents |
-| `conflicting_info` | 20 | 2 | Documents disagree; the answer must reconcile them |
-| `completeness` | 20 | 2–10 | Needs every relevant document |
-| `miscellaneous` | 20 | 1 | Informal or off-topic documents |
-| `info_not_found` | 20 | 0 | The corpus has no answer; the model should say so |
-| `high_level` | 10 | 0 | Broad question with no single source |
-
-See [docs/enterprise-rag-bench.md](docs/enterprise-rag-bench.md) for examples and scoring.
-
-### Build a dev subset and index it
-
-The full corpus is too big for a laptop, so `techrag-subset`
-writes every document that answers a question (723 of them) plus seeded random
-distractors (`--distractors`, default 20,000) to `data/subsets/dev/`, laid out as `<source_type>/<doc_id>.md`, with the questions
-in `questions.jsonl`:
+Build the default dev subset (every gold document plus 20,000 random distractors) and index it:
 
 ```sh
-uv run techrag-subset                                      # --distractors, --seed, --out-dir
-uv run techrag-ingest data/subsets/dev
+uv run techrag-subset                    # data/external/EnterpriseRAG-Bench -> data/subsets/dev
+uv run techrag-ingest data/subsets/dev   # data/subsets/dev -> .index/dev
 ```
 
-### Measure retrieval
-
-`techrag-recall` reports document-level retrieval at `k` = 5, 10, 20, 50, 100 chunks, overall and
-per question type, with two metrics:
-
-- **recall** (`R@k`): the mean fraction of a question's gold documents found in the top `k` chunks.
-- **complete** (`all@k`): the share of questions whose gold documents were *all* found in the top
-  `k` chunks. This is stricter, and matters for questions that need several documents (e.g.
-  `completeness`), since a missing document means the answer can't be complete.
-
-Questions with no gold documents are skipped. Takes `--mode` (default `dense`); the report is
-written to `eval/recall.json`.
+Test the judge on answers with known scores:
 
 ```sh
-uv run techrag-recall --mode hybrid
+uv run techrag-judge
 ```
 
-### Grade answers
-
-[judge.py](src/techrag/eval/judge.py) scores an answer against the question's
-`answer_facts` checklist with an LLM judge. `score = correctness x completeness`: completeness is
-the share of facts the answer states, and correctness drops to 0 if the answer contradicts the
-reference or makes a claim a fact forbids. Because a biased judge distorts every later number,
-`techrag-judge` probes it with answers whose score is known (the reference answer, a refusal,
-half the facts, another question's answer) and reports how often it agrees:
+Run the agent and single-shot RAG on all 500 questions:
 
 ```sh
-uv run techrag-judge -n 20          # --seed, --model, --think; writes eval/judge_selftest.json
-                                    # (--no-mlflow skips the MLflow run, see below)
+uv run techrag-agent
+uv run techrag-baseline
 ```
 
-### Run the baseline and the agent
+Each answer is saved as soon as it is graded, so rerunning a command resumes an interrupted run;
+pass `--fresh` to start over.
 
-`techrag-baseline` retrieves the top `k` chunks once (hybrid by default) and answers from them.
-`techrag-agent` instead gives the reasoning model two tools, `search` (finds passages, shows
-document ids, titles and excerpts) and `read_doc` (reads a whole document page by page), and lets
-it use them for up to `--max-steps` turns before answering. Before each call it states what it is
-looking for. `--think` also turns on the model's own reasoning mode. Both grade every answer with
-the judge and print scores by question type.
-
-```sh
-uv run techrag-baseline --per-type 8
-uv run techrag-agent --per-type 8
-```
-
-| Option | Default | Description |
-| --- | --- | --- |
-| `--subset` | `data/subsets/dev` | Subset with the questions |
-| `--index-dir` | `.index/dev` | Index of the subset |
-| `--mode` | `hybrid` | Retrieval method |
-| `--llm` | `qwen3.5:9b` | Model that answers (baseline) or researches (agent) |
-| `--think` | off | Let the model reason before replying |
-| `--judge-model` | `qwen3.5:9b` | Model that grades |
-| `-n` / `--per-type` | all questions | Seeded sample: `n` random questions, or this many of every type. Not both |
-| `--seed` | `0` | Sampling seed. Growing `--per-type` only adds questions, so saved results stay valid |
-| `--output` | `eval/baseline.jsonl`, `eval/agent.jsonl` | JSON Lines results |
-| `--run-name` | name of the results file | Name recorded in the [run manifest](#run-manifest) |
-| `--fresh` | off | Discard earlier results first |
-| `--no-mlflow` | off | Do not record the run in [MLflow](#track-runs-in-mlflow) |
-| `-k` | `10` | Chunks given to the model (baseline only) |
-| `--max-steps` | `8` | Model turns per question (agent only) |
-| `--ids` | all | Comma-separated question ids to run (agent only) |
-
-Each question is appended to the results file as soon as it is graded, so an interrupted run
-resumes where it stopped, and questions that errored are retried on the next run.
-
-#### Run manifest
-
-Both commands also save the settings of the run next to its results, as `eval/baseline.manifest.json`
-or `eval/agent.manifest.json` (named after `--output`; git-ignored like the results). The schema is
-`RunConfig` in [config.py](src/techrag/common/config.py), a set of frozen Pydantic models that
-reject unknown fields and out-of-range values, so a bad setting such as `--max-steps 0` stops the
-run before any model loads.
-
-| Section | Records |
-| --- | --- |
-| `llm` | Model name, temperature, `max_tokens`, context window |
-| `retrieval` | `mode`, `k`, embedding model, `index_version` (a SHA-256 of `index.faiss` and `chunks.json`), `index_dvc` (the [DVC version](#version-data-and-indexes-with-dvc) of the index directory) |
-| `agent` | `max_steps` and `think`. The baseline is one model turn, so it records `max_steps=1` |
-| `evaluation` | Judge model and temperature |
-| `data` | Subset name, a SHA-256 of its `questions.jsonl` and `manifest.json`, `dataset_dvc` (the DVC version of the subset directory), and how questions were sampled: `seed`, `sample_size` (`-n`), `per_type`, `question_ids` (`--ids`) |
-| `metadata` | Run name, git commit, UTC timestamp, author (from `git config user.name`) |
-
-The manifest is rewritten on every start, so resuming with different options leaves it describing
-only the latest settings. `RunConfig.load(path)` reads one back and validates it.
-
-#### Track runs in MLflow
-
-`techrag-baseline`, `techrag-agent` and `techrag-judge` each record their run in
-[MLflow](https://mlflow.org), so runs can be sorted, filtered and compared in a browser. Pass
-`--no-mlflow` to skip it; MLflow is then not even imported.
-
-```sh
-uv run mlflow ui --backend-store-uri sqlite:///mlflow.db     # http://localhost:5000
-```
-
-Runs are stored in `mlflow.db` in the directory you run from, with artifacts under `mlruns/` next
-to it (both git-ignored). Set `MLFLOW_TRACKING_URI` to use another store or a tracking server. Run
-the commands from one directory, or they will each start a store of their own.
-
-| Experiment | Runs | Named |
-| --- | --- | --- |
-| `techrag` | Baseline and agent, told apart by the `system` tag | `<system>-<model>-<mode>`, or `--run-name` |
-| `techrag-judge` | Judge self-tests | `judge-<model>` |
-
-What a baseline or agent run records:
-
-| Kind | Contents |
-| --- | --- |
-| Parameters | Every setting of the [run manifest](#run-manifest) except the metadata, named `section.field` (`retrieval.k`, `agent.max_steps`, `data.dataset_hash`, ...) |
-| Tags | `system`, `resumed`, `started_at`, `author`, `git_sha`, and `git_dirty` (uncommitted or untracked files, so a SHA alone does not claim to reproduce the run) |
-| Metrics | `score`, `correctness`, `completeness`, `n_questions`, `errors`; the same by question type (`by_type/<type>/score`) and by retrieval group (`by_retrieval/<group>/score`); mean `answer_seconds` and `gold_found`; for the agent, mean `steps` and `tokens` and a count per stop reason (`stop/answered`, `stop/max_steps`, ...) |
-| Artifacts | `manifest.json`, the results JSON Lines file, `question_ids.json` when `--ids` is used, and for the agent `agent_trace.json` |
-
-`agent_trace.json` maps each question id to its score, steps, tokens and stop reason, and to every
-tool call with its arguments and the documents it returned. A call's `thought` is the text the
-model wrote alongside it, so it is empty when the model calls a tool without saying anything.
-
-A judge run records its model, `--think`, context size, `-n` and `--seed` as parameters, and how far
-the judge was from the known score: `mean_abs_error` and `within_0.25` overall and for each probe
-kind (`reference/observed`, `abstain/mean_abs_error`, ...). Its artifact is the report JSON.
-
-Notes on how runs are recorded:
-
-- Resuming a results file starts a new MLflow run, tagged `resumed=true`, because MLflow does not
-  let a run change its parameters. Its metrics cover every question of the invocation, including
-  those answered earlier. Only the latest invocation's parameters are recorded, as in the manifest.
-- An interrupted run (Ctrl-C) ends as `KILLED` and still logs the metrics and results of the
-  questions it finished. Any other error ends it as `FAILED`.
-- A bad setting stops the command before a run is created. If MLflow cannot record something once
-  the run is going, it logs a warning and the evaluation continues; the results file is still
-  complete.
-
-#### How the agent works
-
-[agent.py](src/techrag/reasoning/agent.py) is a bounded loop with no agent framework: the model
-decides what to search for, what to read and when it has enough; Python only runs the tools and
-enforces limits. The loop talks to the model through a plain `AgentChat` function, so it can be
-tested or pointed at another backend without Ollama.
-
-| Tool | Returns |
-| --- | --- |
-| `search(query, k=8)` | Up to `k` (1–15) documents as `[doc_id] source - title` plus a ~700-character excerpt, from hybrid chunk search grouped by document |
-| `read_doc(doc_id, start=0)` | A 6,000-character page of the document, with a footer giving the next `start` if it continues |
-
-Each turn the model either calls tools (at most 4 are run per turn) or replies in plain prose,
-which is taken as the final answer. Tool results are appended to the conversation and the loop
-repeats. A bad argument, unknown tool or unknown document id comes back to the model as text, so
-it can correct itself instead of crashing the run. An exact repeat of an earlier call is not run;
-the model is told to try a different query.
-
-The run ends in one of four ways, recorded as `stop` in each result:
-
-| `stop` | Meaning |
-| --- | --- |
-| `answered` | The model replied without calling a tool |
-| `max_steps` | The step budget (`--max-steps`, default 8) ran out |
-| `context` | The prompt passed about 37k characters (75% of the 16k-token window at 3 characters per token). Ollama silently drops the start of an overlong prompt, which would lose the question |
-| `empty` | The model replied with neither text nor a tool call |
-
-Any stop but `answered` triggers one last turn with tools disabled and an instruction to answer
-from what was found, or to say what is missing. The result keeps the answer, turns, tokens, the
-documents the model was shown and a per-call trace (the model's one-line thought, tool,
-arguments, documents shown). The judge grades it the same way as the baseline, and the share of
-gold documents the agent saw (`gold_found`) is recorded, which is how the finding above about
-retrieval being the bottleneck was measured.
-
-Sampling is greedy (`temperature=0`) for repeatability, and `think` is off by default because the
-agent already writes a line of reasoning before each call and thinking makes every step several
-times slower.
-
-### Compare them
-
-`techrag-compare` pairs the two result files question by question and reports
-the per-type and overall score difference with a seeded bootstrap 95% confidence interval, plus
-the cost (seconds, model turns and tokens per question). `--names A B` relabels the columns.
+Compare the two results:
 
 ```sh
 uv run techrag-compare eval/baseline.jsonl eval/agent.jsonl
 ```
 
-### Version data and indexes with DVC
+Run any command with `--help` for its options.
 
-The subsets in `data/subsets/` and the indexes in `.index/` are too big for git, so
-[DVC](https://dvc.org) tracks them: git holds small pointer files (`*.dvc` and `dvc.lock`) and the
-data lives in an S3 remote (`.dvc/config`), so `pull` and `push` need AWS credentials with access
-to it. DVC is in its own dependency group, which plain `uv sync` does not install; `--group data`
-adds it.
+## Experiment tracking
+
+Each baseline and agent run saves a manifest of its settings, git commit and data versions next to
+its results. These runs and judge self-tests are also logged to [MLflow](https://mlflow.org)
+(`--no-mlflow` skips this). To browse them, from the directory you ran the commands in:
 
 ```sh
-# Fetch the data and indexes the committed pointers name
-uv run --group data dvc pull
-# Rebuild the subsets and indexes that are out of date
-uv run --group data dvc repro
-# After a rebuild: upload the new data, then commit dvc.lock
-uv run --group data dvc push
-# Track a directory no stage builds (and git add the .dvc file it writes)
-uv run --group data dvc add data/other
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db     # http://localhost:5000
 ```
 
-`dvc.yaml` has two stages for each distractor count `n` listed under `subset.distractors` in
-`params.yaml`, which build `data/subsets/dev_n` and `.index/dev_n`. `dvc.lock` records the hashes
-of what each stage read and produced:
+[DVC](https://dvc.org) versions the data subsets and indexes in S3, with the pipeline defined in
+[dvc.yaml](dvc.yaml) and its settings in [params.yaml](params.yaml):
 
-| Stage | Runs | Rebuilds when these change |
-| --- | --- | --- |
-| `subset@4000`, ... | `techrag-subset` | The benchmark files, `bench.py`, the seed in `params.yaml` |
-| `ingest@4000`, ... | `techrag-ingest` | The subset, `ingest.py`, `embed.py`, the chunk size, overlap or embedding model in `params.yaml` |
-
-`dvc repro` needs the benchmark under `data/external/EnterpriseRAG-Bench`, which DVC hashes but
-does not store. Without it, `dvc repro --allow-missing` skips stages whose only difference is
-missing files, and `dvc repro --single-item ingest@4000` checks one index against the pulled
-subset.
-
-Every baseline and agent run records the DVC version of the index and of the subset it read
-(`retrieval.index_dvc` and `data.dataset_dvc` in the manifest, so also MLflow parameters):
-
-| Field | Meaning |
-| --- | --- |
-| `md5` | The hash `dvc add` would record for the files on disk when the run started (`….dir`). After `dvc push`, `dvc pull` restores exactly those files |
-| `committed` | `true` if `md5` is the version in `dvc.lock` or the `.dvc` file, `false` if the files were changed since. A run with `false` read an index that no commit describes |
-
-These are in addition to `index_version`, which is a hash of the files actually loaded. A directory
-DVC does not track records no DVC version.
+```sh
+uv run --group data dvc pull    # fetch the committed versions
+uv run --group data dvc repro   # rebuild what is out of date (needs the benchmark download)
+uv run --group data dvc push    # upload the rebuilt data, then commit dvc.lock
+```
 
 ## Core RAG toolkit
 
