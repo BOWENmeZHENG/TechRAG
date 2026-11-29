@@ -26,6 +26,11 @@ reported results use an off-the-shelf `qwen3.5:9b`. Scores come from an LLM judg
 
 ## Workflow
 
+The agent works in a loop of thought, action and observation. It weighs what it knows and what is
+still missing, then calls `search` to locate evidence across the corpus or `read_doc` to read one
+document in depth. Each result is added to its context, and the cycle repeats until the evidence is
+sufficient for a final answer or a step or context limit forces one.
+
 ![Reasoning agent workflow: the user's query goes to a thought step, which picks an action: search (a shallow scan of the corpus with many hits) or read_doc (a deep read of one document). The new evidence is re-evaluated in another thought step until it is sufficient for a final answer.](docs/workflow.png)
 
 ## Results
