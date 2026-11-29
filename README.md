@@ -37,8 +37,7 @@ sufficient for a final answer or a step or context limit forces one.
 
 ## Results
 
-On all 500 questions over a 2,723-document subset (723 gold documents plus 2,000 distractors,
-`data/subsets/dev_2000`), the reasoning agent scored **0.745** against the baseline's **0.529**:
+On all 500 questions over a 2,723-document subset (723 gold documents plus 2,000 distractors), the reasoning agent scored **0.745** against the baseline's **0.529**:
 +0.215, 95% bootstrap CI +0.176 to +0.256. It costs about 1.6 times as much time per question
 (23.4 s and 3.5 model turns on average, against 15.0 s and a single model call), and about
 10,800 tokens. 
@@ -57,13 +56,6 @@ On all 500 questions over a 2,723-document subset (723 gold documents plus 2,000
 | high_level | 10 | 0.432 | 0.408 | −0.023 |
 | **All** | **500** | **0.529** | **0.745** | **+0.215** |
 
-The agent wins on every type except `high_level` (10 questions, a difference well inside the
-noise) and `info_not_found`, where both score 1.000. Even `basic` and `semantic` lookups improve
-(+0.22 each), and with 175 and 125 questions those rows are reliable. The agent answered on its own for 480 of 500 questions; 13 hit the context limit and 7
-the step limit. Retrieval is still the bottleneck: of the 470 questions that have gold
-documents, the agent saw all of them for 395 (score 0.82) and missed some for 75 (0.31). The
-baseline shows the same split (0.59 against 0.13 for 391 and 79 questions). Both runs took
-several hours on a laptop: about 3.3 h for the agent and 2.1 h for the baseline.
 
 To reproduce:
 
