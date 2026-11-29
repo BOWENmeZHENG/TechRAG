@@ -20,39 +20,7 @@ searched densely, by BM25 or both, with a cited-answer command and an HTTP API.
 
 ## Workflow
 
-```mermaid
-%%{init: {"themeVariables": {"fontSize": "22px"}, "flowchart": {"nodeSpacing": 40, "rankSpacing": 50, "padding": 14}}}%%
-flowchart LR
-    Q["Question"]
-
-    subgraph BASE["Baseline: single-shot RAG"]
-        direction TB
-        B1["Retrieve top-k chunks once"] --> B2["LLM answers<br/>from those chunks"]
-    end
-
-    subgraph AGENT["Agent: reasoning LLM in a search loop"]
-        direction TB
-        A1["Thought: plan the next step"] --> A2{"Call a tool<br/>(max 4 per turn,<br/>exact repeats skipped)"}
-        A2 -->|"search(query)"| A3["Hits: doc id, title, excerpt"]
-        A2 -->|"read_doc(doc_id)"| A4["Full document, page by page"]
-        A3 --> A1
-        A4 --> A1
-        A1 -->|"replies without a tool call"| A5["Final answer, or<br/>'cannot fully answer'"]
-        A1 -.->|"8 turns used, ~37k-char context,<br/>or empty reply"| A6["Forced answer<br/>(tools off)"]
-        A6 --> A5
-    end
-
-    IDX[("Index of the dev subset<br/>723 gold docs + seeded distractors")]
-    B1 -.-> IDX
-    A3 -.-> IDX
-    A4 -.-> IDX
-
-    Q --> B1
-    Q --> A1
-    B2 --> J
-    A5 -->|"answer, stop reason,<br/>docs seen, trace"| J["LLM judge<br/>checks each answer fact<br/>score = correctness x completeness"]
-    J --> C["techrag-compare<br/>paired scores, bootstrap CI, cost"]
-```
+![Reasoning agent workflow: the user's query goes to a thought step, which picks an action: search (a shallow scan of the corpus with many hits) or read_doc (a deep read of one document). The new evidence is re-evaluated in another thought step until it is sufficient for a final answer.](docs/workflow.png)
 
 ## Results
 
