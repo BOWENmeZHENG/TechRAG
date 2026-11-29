@@ -24,6 +24,8 @@ reported results use an off-the-shelf `qwen3.5:9b`. Scores come from an LLM judg
 - **Containerized deployment:** an app for the agent built with FastAPI, React and nginx, run with
   Docker Compose and smoke-tested in GitHub Actions CI.
 
+**Tech stack:** Python · FastAPI · React · TypeScript · Docker · CI/CD with GitHub Actions · MLflow · DVC · AWS
+
 ## Workflow
 
 The agent works in a loop of thought, action and observation. It weighs what it knows and what is
