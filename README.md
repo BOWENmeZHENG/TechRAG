@@ -1,22 +1,30 @@
 # TechRAG
 
-A reasoning-RAG project: it tests whether a **reasoning LLM that decides for itself what to
-search for and which documents to read** answers hard enterprise questions better than
-single-shot retrieval. The agent is an off-the-shelf reasoning model (`qwen3.5:9b` on local
-[Ollama](https://ollama.com)) in a search loop with `search` and `read_doc` tools, not a trained
-model. The model decides when to search, which documents to read and when it has enough evidence;
-a small [bounded loop](#how-the-agent-works) (no agent framework) only runs the tools and enforces
-step, context and duplicate-call limits, then forces an answer if the budget runs out. It is
-prompted to plan each lookup, read whole documents instead of trusting short excerpts, flag
-documents that disagree, and say so when the evidence is missing. It is measured on
-[EnterpriseRAG-Bench](#reasoning-rag-on-enterpriserag-bench) (about 512k enterprise documents, 500
-questions across ten types) against a single-shot RAG baseline, with an LLM judge for grading.
+**Agentic retrieval-augmented generation for enterprise search.** Instead of retrieving once, a
+reasoning LLM directs its own research: it decides what to search for, which documents to read and
+when it has enough evidence to answer.
+
+On 500 questions from [EnterpriseRAG-Bench](#reasoning-rag-on-enterpriserag-bench), the agent
+**scored 41% higher than single-shot RAG** (0.745 vs. 0.529; 95% bootstrap CI for the +0.215 gain:
++0.176 to +0.256) with the same model and index, at about 1.6 times the time per question. It led on
+8 of 10 question types, tied on one and trailed slightly on one. Scores come from an LLM judge on a
+2,723-document subset of the roughly 512k-document corpus ([full results](#results)).
+
+- **Framework-free agent:** a [bounded tool-use loop](#how-the-agent-works) over `search` and
+  `read_doc`, with step, context and duplicate-call limits. The model is prompted to flag
+  conflicting documents and to say when evidence is missing; the reported results use an
+  off-the-shelf `qwen3.5:9b`.
+- **Controlled evaluation:** paired comparison with a single-shot baseline, an
+  [LLM judge](#grade-answers) with a self-test, per-type scores and bootstrap confidence intervals.
+- **Traceable experiments:** validated [run manifests](#run-manifest),
+  [MLflow tracking](#track-runs-in-mlflow) and
+  [DVC-versioned data and indexes](#version-data-and-indexes-with-dvc).
+- **Deployable retrieval toolkit:** [dense (FAISS), BM25 and hybrid search](#core-rag-toolkit) with
+  cited, single-shot answers from a CLI, a [FastAPI service](#4-serve) and a React web UI, packaged
+  with [Docker Compose](#docker) and tested in GitHub Actions CI.
+
 [docs/enterprise-rag-bench.md](docs/enterprise-rag-bench.md) explains the dataset and each
 question type.
-
-Underneath is a small [retrieval toolkit](#core-rag-toolkit): Markdown docs are chunked, embedded
-with [`BAAI/bge-small-en-v1.5`](https://huggingface.co/BAAI/bge-small-en-v1.5), stored in FAISS and
-searched densely, by BM25 or both, with a cited-answer command and an HTTP API.
 
 ## Workflow
 
@@ -72,8 +80,8 @@ uv sync
 
 ## Reasoning RAG on EnterpriseRAG-Bench
 
-Everything runs locally on Ollama (`qwen3.5:9b` answers, researches and judges), and the commands
-share defaults, so the steps run in order with no flags. Requires the
+By default, `qwen3.5:9b` on [Ollama](https://ollama.com) answers, researches and judges, and the
+commands share defaults, so the steps run in order with no flags. Requires the
 [Setup](#setup) above, the dataset under `data/external/EnterpriseRAG-Bench` (git-ignored) and
 `ollama pull qwen3.5:9b`.
 
