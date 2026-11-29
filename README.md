@@ -69,18 +69,39 @@ uv run techrag-compare eval/baseline2k_q500.jsonl eval/agent2k_q500.jsonl
 
 ## Setup
 
-Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+What you need depends on what you run:
+
+| Requirement | Needed for |
+| --- | --- |
+| uv and Python 3.12+ (uv can download Python for you) | Everything run with `uv run` |
+| Ollama, installed and running | Asking questions, the judge, the baseline and the agent |
+| Docker with Compose | The containerized app; Compose starts its own Ollama |
+| AWS credentials | Pulling or pushing data with DVC |
+
+Install the dependencies, the `techrag-*` commands and the dev tools (pytest, ruff):
 
 ```sh
 uv sync
 ```
 
+Download EnterpriseRAG-Bench (about 1.4 GB), the documents and questions for the evaluation:
+
+```sh
+uv run hf download onyx-dot-app/EnterpriseRAG-Bench --repo-type dataset \
+  --local-dir data/external/EnterpriseRAG-Bench
+```
+
+Pull the model that answers, researches and judges (needs Ollama installed and running):
+
+```sh
+ollama pull qwen3.5:9b
+```
+
 ## Reasoning RAG on EnterpriseRAG-Bench
 
 By default, `qwen3.5:9b` on [Ollama](https://ollama.com) answers, researches and judges, and the
-commands share defaults, so the steps run in order with no flags. Requires the
-[Setup](#setup) above, the dataset under `data/external/EnterpriseRAG-Bench` (git-ignored) and
-`ollama pull qwen3.5:9b`.
+commands share defaults, so the steps run in order with no flags. Requires the dataset (under
+`data/external/EnterpriseRAG-Bench`, git-ignored) and the model from [Setup](#setup).
 
 ### The questions
 
@@ -298,14 +319,19 @@ uv run techrag-compare eval/baseline.jsonl eval/agent.jsonl
 
 The subsets in `data/subsets/` and the indexes in `.index/` are too big for git, so
 [DVC](https://dvc.org) tracks them: git holds small pointer files (`*.dvc` and `dvc.lock`) and the
-data lives in an S3 remote (`.dvc/config`). DVC is in its own dependency group, so evaluating needs
-only `uv sync`; for the commands below use `uv run --group data dvc ...`.
+data lives in an S3 remote (`.dvc/config`), so `pull` and `push` need AWS credentials with access
+to it. DVC is in its own dependency group, which plain `uv sync` does not install; `--group data`
+adds it.
 
 ```sh
-dvc pull                 # fetch the data and indexes the committed pointers name
-dvc repro                # rebuild the subsets and indexes that are out of date
-dvc push                 # after a rebuild: upload the new data, then commit dvc.lock
-dvc add data/other       # track a directory no stage builds (and git add the .dvc file it writes)
+# Fetch the data and indexes the committed pointers name
+uv run --group data dvc pull
+# Rebuild the subsets and indexes that are out of date
+uv run --group data dvc repro
+# After a rebuild: upload the new data, then commit dvc.lock
+uv run --group data dvc push
+# Track a directory no stage builds (and git add the .dvc file it writes)
+uv run --group data dvc add data/other
 ```
 
 `dvc.yaml` has two stages for each distractor count `n` listed under `subset.distractors` in
