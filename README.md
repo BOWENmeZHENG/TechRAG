@@ -139,20 +139,30 @@ Run any command with `--help` for its options.
 ## Experiment tracking
 
 Each baseline and agent run saves a manifest of its settings, git commit and data versions next to
-its results. These runs and judge self-tests are also logged to [MLflow](https://mlflow.org)
-(`--no-mlflow` skips this). To browse them, from the directory you ran the commands in:
+its results. These runs and judge self-tests are also logged to MLflow. To browse them, from the directory you ran the commands in:
 
 ```sh
-uv run mlflow ui --backend-store-uri sqlite:///mlflow.db     # http://localhost:5000
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db     # http://127.0.0.1:5000
 ```
 
-[DVC](https://dvc.org) versions the data subsets and indexes in S3, with the pipeline defined in
+DVC versions the data subsets and indexes in S3, with the pipeline defined in
 [dvc.yaml](dvc.yaml) and its settings in [params.yaml](params.yaml):
 
 ```sh
-uv run --group data dvc pull    # fetch the committed versions
-uv run --group data dvc repro   # rebuild what is out of date (needs the benchmark download)
-uv run --group data dvc push    # upload the rebuilt data, then commit dvc.lock
+uv run --group data dvc pull       # fetch from S3 the versions listed in dvc.lock
+uv run --group data dvc repro      # rerun stages whose code, params or data changed
+uv run --group data dvc push       # upload the rebuilt data to S3
+uv run --group data dvc checkout   # if data doesn't match dvc.lock, update it from the local cache
+```
+
+To see where things stand (none of these change any data):
+
+```sh
+uv run --group data dvc status       # check whether local code, params and data match dvc.lock
+uv run --group data dvc status -c    # differences between the local cache and S3
+uv run --group data dvc diff         # data added, modified or deleted since the last git commit
+uv run --group data dvc params diff  # settings in params.yaml changed since the last git commit
+uv run --group data dvc dag          # the pipeline's stages and how they depend on each other
 ```
 
 ## Core RAG toolkit
@@ -336,7 +346,7 @@ uv run ruff check    # lint
 ## Layout
 
 ```
-.index/            Indexes built by techrag-ingest (versioned by DVC, not git)
+.index/            Indexes built by techrag-ingest (not in git; DVC versions those from dvc.yaml)
 data/subsets/      Benchmark subsets built by techrag-subset (versioned by DVC, not git)
 data/external/     Downloaded datasets, e.g. EnterpriseRAG-Bench (git-ignored)
 data/quicktest/    Fictional sample documents that the Docker image indexes
