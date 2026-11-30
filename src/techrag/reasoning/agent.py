@@ -5,12 +5,16 @@ passages and ``read_doc`` to read a whole document, as often as it needs within 
 then answers (or says it cannot). Answers are graded and logged exactly like the single-shot
 baseline's (see :mod:`techrag.reasoning.harness`), so the two are directly comparable.
 
+``techrag-agent --ask "..."`` instead puts one question of your own to the agent and prints each
+step as it happens, with no grading and no results saved.
+
 The loop is independent of Ollama: it talks to the model through an :data:`AgentChat` function,
 which :func:`ollama_agent_chat` provides.
 """
 
 import argparse
 import json
+import logging
 import sys
 import time
 import urllib.error
@@ -53,6 +57,8 @@ from techrag.reasoning.harness import (
 )
 from techrag.reasoning.metrics import log_results
 
+logger = logging.getLogger(__name__)
+
 AGENT_MODEL = "qwen3.5:9b"
 RESULTS_PATH = Path("eval/agent.jsonl")
 
@@ -93,6 +99,26 @@ FINALIZE_PROMPT = (
     "does not contain the answer, say that you cannot fully answer from the available "
     "documentation, and state what is missing and what you did find."
 )
+
+# Why a run was made to answer (a Trajectory's ``stop``), as told to someone using ``--ask``.
+STOP_NOTES = {
+    "max_steps": "it used up its step budget",
+    "context": "the conversation grew too long",
+    "empty": "the model sent an empty reply",
+}
+
+# Options (by argparse destination) that only mean something when running the benchmark.
+BENCHMARK_OPTIONS = {
+    "judge_model": "--judge-model",
+    "n": "-n",
+    "per_type": "--per-type",
+    "seed": "--seed",
+    "ids": "--ids",
+    "output": "--output",
+    "run_name": "--run-name",
+    "fresh": "--fresh",
+    "no_mlflow": "--no-mlflow",
+}
 
 TOOL_SCHEMAS: tuple[dict, ...] = (
     {
@@ -357,6 +383,7 @@ def run_agent(
     tools: Tools,
     max_steps: int = MAX_STEPS,
     context_chars: int = CONTEXT_CHARS,
+    on_step: Callable[[dict], None] | None = None,
 ) -> Trajectory:
     """Let the model research ``question`` with ``tools`` and return its answer.
 
@@ -370,6 +397,8 @@ def run_agent(
         tools: The tools the model may call.
         max_steps: Maximum number of model turns before it must answer.
         context_chars: Prompt size, in characters, past which the model must answer.
+        on_step: Called with each trace entry as soon as its tool call has run, to follow the
+            research while it happens.
 
     Returns:
         The answer and how the run went.
@@ -428,6 +457,8 @@ def run_agent(
                     "chars": len(text),
                 }
             )
+            if on_step:
+                on_step(trace[-1])
 
     messages.append({"role": "user", "content": FINALIZE_PROMPT})
     reply = chat(messages, None)
@@ -589,9 +620,93 @@ def run_question(
     )
 
 
+def _describe_call(entry: dict) -> str:
+    """Return a trace entry's tool call on one line, e.g. ``search "gateway outage"``."""
+    args = dict(entry["args"])
+    parts = [entry["tool"]]
+    if entry["tool"] == "search" and "query" in args:
+        parts.append(json.dumps(str(args.pop("query")), ensure_ascii=False))
+    elif "doc_id" in args:
+        parts.append(str(args.pop("doc_id")))
+    parts += [f"{name}={value}" for name, value in args.items()]
+    return " ".join(parts)
+
+
+def ask(
+    question: str,
+    chat: AgentChat,
+    tools: Tools,
+    docs: DocStore,
+    max_steps: int = MAX_STEPS,
+) -> Trajectory:
+    """Run the agent on a question of the user's own, logging its research as it goes.
+
+    Each step's reasoning and tool calls are logged as they happen, followed by the answer, the
+    documents the agent was shown and what the run cost. Nothing is graded or saved.
+
+    Args:
+        question: The question to answer.
+        chat: Function that sends the conversation and tool schemas to the model.
+        tools: The tools the model may call.
+        docs: Store the document titles come from.
+        max_steps: Maximum number of model turns before the agent must answer.
+
+    Returns:
+        The answer and how the run went.
+
+    Raises:
+        OSError, ValueError: If ``chat`` fails.
+    """
+    shown_step = 0
+
+    def show(entry: dict) -> None:
+        nonlocal shown_step
+        if entry["step"] != shown_step:  # a turn with several calls has one thought
+            shown_step = entry["step"]
+            thought = " ".join(entry["thought"].split())
+            logger.info("%s", f"Step {shown_step}: {thought}".rstrip())
+        found = ", ".join(entry["docs"]) or "no documents"
+        logger.info("  %s -> %s", _describe_call(entry), found)
+
+    start = time.monotonic()
+    traj = run_agent(question, chat, tools, max_steps, on_step=show)
+    seconds = time.monotonic() - start
+
+    if traj.stop in STOP_NOTES:
+        logger.info("\nThe agent had to answer before it was done: %s.", STOP_NOTES[traj.stop])
+    logger.info("\n%s\n", traj.answer or "(the model gave no answer)")
+    if traj.docs_seen:
+        logger.info("Documents seen:")
+        for doc_id in traj.docs_seen:
+            if doc_id in docs:
+                source_type, title = docs.source_type(doc_id), docs.title(doc_id)
+                logger.info("  %s (%s): %s", doc_id, source_type, title)
+            else:  # the index was built from other documents
+                logger.info("  %s (not in the documents folder)", doc_id)
+    logger.info("%d steps, %d tokens, %.1f s", traj.steps, traj.tokens, seconds)
+    return traj
+
+
+def _load_tools(args: argparse.Namespace) -> tuple[DocStore, Callable[[], Tools]]:
+    """Load the documents and index named by ``args``; return the store and a tools factory."""
+    docs = DocStore(args.subset)
+    if not len(docs):
+        raise ValueError(f"no documents found in {args.subset}")
+    retriever = Retriever(args.index_dir, args.embedding_model)
+    retriever.warm_up()
+
+    def make_tools() -> Tools:
+        return Tools(lambda q, k: retriever.search(q, k, args.mode), docs)
+
+    return docs, make_tools
+
+
 def main() -> None:
     """Entry point for the ``techrag-agent`` command."""
-    parser = argparse.ArgumentParser(description="Run the agentic search loop on the benchmark.")
+    parser = argparse.ArgumentParser(
+        description="Run the agentic search loop on the benchmark, or on one question with --ask."
+    )
+    parser.add_argument("--ask", metavar="QUESTION", help="answer this question and exit")
     parser.add_argument("--subset", type=Path, default=SUBSET_DIR, help="subset to search")
     parser.add_argument("--index-dir", type=Path, default=INDEX_DIR)
     parser.add_argument("--embedding-model", default=EMBEDDING_MODEL, help="must match ingest")
@@ -599,18 +714,48 @@ def main() -> None:
     parser.add_argument("--llm", default=AGENT_MODEL, help="Ollama model that does the research")
     parser.add_argument("--think", action="store_true", help="let the model reason before replying")
     parser.add_argument("--max-steps", type=int, default=MAX_STEPS, help="model turns per question")
-    parser.add_argument("--judge-model", default=JUDGE_MODEL, help="Ollama model to grade with")
+    parser.add_argument("--judge-model", help=f"Ollama model to grade with ({JUDGE_MODEL})")
     parser.add_argument("--ollama-url", default=OLLAMA_URL)
     parser.add_argument("-n", type=int, help="run on a seeded random sample of this many questions")
     parser.add_argument("--per-type", type=int, help="run on this many questions of every type")
-    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--seed", type=int, help="seed of the question sample (0)")
     parser.add_argument("--ids", help="comma-separated question ids to run instead of all")
-    parser.add_argument("--output", type=Path, default=RESULTS_PATH, help="JSON Lines results")
+    parser.add_argument("--output", type=Path, help=f"JSON Lines results ({RESULTS_PATH})")
     parser.add_argument("--run-name", help="name for the run manifest (default: results file name)")
     parser.add_argument("--fresh", action="store_true", help="discard earlier results first")
     parser.add_argument("--no-mlflow", action="store_true", help="do not record the run in MLflow")
     args = parser.parse_args()
     setup_logging()
+
+    if args.ask is not None:
+        question = args.ask.strip()
+        if not question:
+            parser.error("--ask needs a question")
+        # These default to None or False, so any other value was typed on the command line.
+        unused = [
+            flag
+            for name, flag in BENCHMARK_OPTIONS.items()
+            if getattr(args, name) is not None and getattr(args, name) is not False
+        ]
+        if unused:
+            parser.error(f"--ask cannot be used with {', '.join(unused)}")
+        # Show only the research and the answer, not the libraries' progress messages.
+        setup_logging(logging.WARNING)
+        logger.setLevel(logging.INFO)
+        try:
+            docs, make_tools = _load_tools(args)
+            chat = ollama_agent_chat(args.llm, args.ollama_url, args.think)
+            ask(question, chat, make_tools(), docs, args.max_steps)
+        except urllib.error.URLError as e:
+            sys.exit(f"error: cannot reach Ollama at {args.ollama_url}: {e.reason}")
+        except (OSError, ValueError) as e:
+            sys.exit(f"error: {e}")
+        return
+
+    # Filled in here rather than by argparse, so that --ask can tell whether they were given.
+    args.judge_model = JUDGE_MODEL if args.judge_model is None else args.judge_model
+    args.seed = 0 if args.seed is None else args.seed
+    args.output = RESULTS_PATH if args.output is None else args.output
 
     try:
         config = RunConfig(
@@ -642,13 +787,7 @@ def main() -> None:
                 missing = wanted - {q.id for q in questions}
                 raise ValueError(f"unknown question ids: {', '.join(sorted(missing))}")
         questions = sample_questions(questions, args.n, args.per_type, args.seed)
-        docs = DocStore(args.subset)
-        retriever = Retriever(args.index_dir, args.embedding_model)
-        retriever.warm_up()
-
-        def make_tools() -> Tools:
-            return Tools(lambda q, k: retriever.search(q, k, args.mode), docs)
-
+        _, make_tools = _load_tools(args)
         chat = ollama_agent_chat(args.llm, args.ollama_url, args.think)
         judge_chat = ollama_judge(args.judge_model, args.ollama_url)
         resumed = not args.fresh and bool(load_records(args.output))

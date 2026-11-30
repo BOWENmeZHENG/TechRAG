@@ -1,4 +1,7 @@
 import json
+import logging
+import sys
+import urllib.error
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -6,6 +9,7 @@ import pytest
 
 from techrag.benchmarks.bench import BenchQuestion
 from techrag.core.retrieve import Result
+from techrag.reasoning import agent as agent_module
 from techrag.reasoning.agent import (
     FINALIZE_PROMPT,
     SYSTEM_PROMPT,
@@ -13,6 +17,7 @@ from techrag.reasoning.agent import (
     Reply,
     ToolCall,
     Tools,
+    ask,
     gold_share,
     parse_reply,
     run_agent,
@@ -257,3 +262,137 @@ def test_run_question_records_timeouts_as_errors_and_lets_outages_abort(docs: Do
 
     with pytest.raises(OSError):
         run_question(_question(), down, lambda: Tools(_hits(), docs), _judge())
+
+
+def test_run_agent_reports_each_tool_call_as_it_happens(docs: DocStore):
+    chat = _scripted(
+        Reply("Look.", (_search("a"), _search("b"))),
+        Reply("Read.", (ToolCall("read_doc", {"doc_id": "dsid_a"}),)),
+        Reply("done"),
+    )
+    seen: list[tuple[int, int]] = []  # (step, model turns taken when it was reported)
+
+    traj = run_agent(
+        "q?",
+        chat,
+        Tools(_hits(), docs),
+        on_step=lambda entry: seen.append((entry["step"], len(chat.calls))),
+    )
+
+    assert seen == [(1, 1), (1, 1), (2, 2)]
+    assert len(traj.trace) == 3
+
+
+def test_ask_logs_the_steps_then_the_answer_and_documents(
+    docs: DocStore, caplog: pytest.LogCaptureFixture
+):
+    chat = _scripted(
+        Reply("Look for\nthe outage.", (_search(), _search("cache"))),
+        Reply("", (ToolCall("read_doc", {"doc_id": "dsid_a", "start": 5}),), tokens=40),
+        Reply("It was the gateway.", tokens=2),
+    )
+    caplog.set_level(logging.INFO)
+
+    ask("What broke?", chat, Tools(_hits(("dsid_a", "a"), ("dsid_zzz", "z")), docs), docs)
+
+    lines = caplog.messages
+    assert lines.count("Step 1: Look for the outage.") == 1  # one thought for both calls
+    assert '  search "gateway" -> dsid_a, dsid_zzz' in lines
+    assert "  read_doc dsid_a start=5 -> dsid_a" in lines
+    assert lines.index("Step 2:") < lines.index("\nIt was the gateway.\n")
+    assert "  dsid_a (jira): Gateway outage" in lines
+    assert "  dsid_zzz (not in the documents folder)" in lines
+    assert lines[-1].startswith("3 steps, 42 tokens")
+    assert "had to answer" not in caplog.text
+
+
+def test_ask_says_when_the_agent_was_made_to_answer(
+    docs: DocStore, caplog: pytest.LogCaptureFixture
+):
+    chat = _scripted(Reply("", (_search(),)), Reply("Partial."))
+    caplog.set_level(logging.INFO)
+
+    ask("q?", chat, Tools(_hits(), docs), docs, max_steps=1)
+
+    assert "had to answer before it was done: it used up its step budget" in caplog.text
+    assert '  search "gateway" -> no documents' in caplog.messages
+
+
+class _FakeRetriever:
+    def __init__(self, index_dir: Path, model_name: str) -> None:
+        pass
+
+    def warm_up(self) -> None:
+        pass
+
+    def search(self, query: str, k: int, mode: str) -> list[Result]:
+        return [Result(Path("jira/dsid_a.md"), "text", 1.0)]
+
+
+@pytest.fixture
+def run_main(monkeypatch: pytest.MonkeyPatch):
+    """Run ``techrag-agent`` with a fake index, leaving the test run's logging alone."""
+    monkeypatch.setattr(agent_module, "Retriever", _FakeRetriever)
+    monkeypatch.setattr(agent_module, "setup_logging", lambda level=None: None)
+
+    def run(*argv: str) -> None:
+        monkeypatch.setattr(sys, "argv", ["techrag-agent", *argv])
+        agent_module.main()
+
+    return run
+
+
+def test_main_ask_answers_without_a_benchmark_or_writing_files(
+    docs: DocStore,
+    tmp_path: Path,
+    run_main,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    chat = _scripted(Reply("Look.", (_search(),)), Reply("The gateway."))
+    monkeypatch.setattr(agent_module, "ollama_agent_chat", lambda *args: chat)
+    monkeypatch.chdir(tmp_path)
+    caplog.set_level(logging.INFO)
+    before = sorted(tmp_path.rglob("*"))
+
+    # tmp_path holds documents but no questions.jsonl
+    run_main("--ask", "  What broke?  ", "--subset", str(tmp_path))
+
+    assert "The gateway." in caplog.text
+    assert chat.calls[0][0][1] == {"role": "user", "content": "What broke?"}
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--ask", "   "],
+        ["--ask", "q", "--ids", "qst_1"],
+        ["--ask", "q", "--fresh"],
+        ["--ask", "q", "--no-mlflow"],
+        ["--ask", "q", "-n", "0"],
+        ["--ask", "q", "--seed", "0"],
+        ["--ask", "q", "--output", "eval/agent.jsonl"],
+    ],
+)
+def test_main_ask_rejects_blank_questions_and_benchmark_options(
+    argv: list[str], run_main, capsys: pytest.CaptureFixture[str]
+):
+    with pytest.raises(SystemExit) as exit_info:
+        run_main(*argv)
+    assert exit_info.value.code == 2
+    assert "error: --ask" in capsys.readouterr().err
+
+
+def test_main_ask_explains_missing_documents_and_an_unreachable_server(
+    docs: DocStore, tmp_path: Path, run_main, monkeypatch: pytest.MonkeyPatch
+):
+    with pytest.raises(SystemExit, match="no documents found"):
+        run_main("--ask", "q", "--subset", str(tmp_path / "nothing"))
+
+    def down(messages, tools):
+        raise urllib.error.URLError("Connection refused")
+
+    monkeypatch.setattr(agent_module, "ollama_agent_chat", lambda *args: down)
+    with pytest.raises(SystemExit, match="cannot reach Ollama at .*: Connection refused"):
+        run_main("--ask", "q", "--subset", str(tmp_path))

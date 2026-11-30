@@ -140,6 +140,13 @@ Compare the two results:
 uv run techrag-compare eval/baseline.jsonl eval/agent.jsonl
 ```
 
+Ask the agent a question of your own. It prints each search and read, then the answer, without
+grading or saving anything:
+
+```sh
+uv run techrag-agent --ask "your question"
+```
+
 Run any command with `--help` for its options.
 
 ## Experiment tracking
