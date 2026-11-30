@@ -182,12 +182,12 @@ uv run --group data dvc dag          # the pipeline's stages and how they depend
 
 Docker is for running the app, not for development; build the benchmark indexes and run
 evaluations locally with `uv run ...` as above. The app searches the
-[sample documents](#sample-documents) and answers questions from the retrieved passages in a single
-call to `llama3.2:3b`. It does not run the agent.
+[sample documents](#sample-documents) and answers questions with the agent, using `qwen3.5:9b`.
+Each question takes several model calls, so it is slow if Ollama has no GPU.
 
 ```sh
 docker compose up --build -d
-docker compose exec ollama ollama pull llama3.2:3b   # once
+docker compose exec ollama ollama pull qwen3.5:9b   # once
 ```
 
 This builds the API and web UI images and starts them alongside an Ollama container. The web UI
@@ -195,9 +195,9 @@ is on `http://localhost:8080` (nginx serves the built React app from [web/](web/
 `/api/*` to the API), and the API is on `http://localhost:8000`, with interactive docs at `/docs`.
 Stop the containers with `docker compose down`.
 
-- The API image runs `techrag-ingest` at build time, so the index (`.index/quicktest`) and the
-  embedding model are baked in and the container needs no network access to the Hugging Face Hub
-  at runtime. To pick up changes to `data/quicktest/` or the code, run
+- The API image runs `techrag-ingest` at build time, so the documents, the index
+  (`.index/quicktest`) and the embedding model are baked in and the container needs no network
+  access to the Hugging Face Hub at runtime. To pick up changes to `data/quicktest/` or the code, run
   `docker compose up --build -d` again.
 - The pulled model is stored in the `ollama` volume, so pulling it is only needed once. Search
   works without it, but asking a question fails until it is pulled.
@@ -210,7 +210,7 @@ Stop the containers with `docker compose down`.
 To build and run the API image on its own, using the Ollama installed on your machine:
 
 ```sh
-ollama pull llama3.2:3b   # once
+ollama pull qwen3.5:9b   # once
 docker build -t techrag .
 docker run --rm -p 8000:8000 techrag --ollama-url http://host.docker.internal:11434
 ```

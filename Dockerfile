@@ -23,7 +23,7 @@ COPY data/quicktest ./data/quicktest
 # Name the index here and in ENTRYPOINT, so the image does not depend on the CLI's default paths.
 RUN .venv/bin/techrag-ingest data/quicktest --index-dir .index/quicktest
 
-# Runtime stage: only the virtualenv, the index and the cached model.
+# Runtime stage: only the virtualenv, the documents the agent reads, the index and the cached model.
 FROM python:3.12-slim
 ENV PATH=/app/.venv/bin:$PATH \
     HF_HOME=/opt/hf \
@@ -33,6 +33,7 @@ WORKDIR /app
 
 RUN useradd --system --no-create-home techrag
 COPY --from=build /app/.venv ./.venv
+COPY --from=build /app/data/quicktest ./data/quicktest
 COPY --from=build /app/.index ./.index
 COPY --from=build /opt/hf /opt/hf
 
@@ -42,4 +43,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
 
 # Listen on all interfaces so the published port is reachable from the host.
-ENTRYPOINT ["techrag-serve", "--host", "0.0.0.0", "--index-dir", ".index/quicktest"]
+ENTRYPOINT ["techrag-serve", "--host", "0.0.0.0", \
+    "--subset", "data/quicktest", "--index-dir", ".index/quicktest"]

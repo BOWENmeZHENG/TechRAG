@@ -4,6 +4,8 @@ import {
   ask,
   getHealth,
   search,
+  type AskResponse,
+  type Document,
   type HealthResponse,
   type Mode,
   type Source,
@@ -20,7 +22,8 @@ type Outcome =
   | { state: 'idle' }
   | { state: 'loading'; action: Action }
   | { state: 'error'; message: string }
-  | { state: 'done'; action: Action; query: string; answer?: string; sources: Source[] }
+  | { state: 'answered'; reply: AskResponse }
+  | { state: 'searched'; results: Source[] }
 
 const MODES: { value: Mode; label: string }[] = [
   { value: 'dense', label: 'Dense (embeddings)' },
@@ -28,23 +31,43 @@ const MODES: { value: Mode; label: string }[] = [
   { value: 'hybrid', label: 'Hybrid' },
 ]
 
-/** Render an answer, turning citations like [2] into links to the matching source. */
-function Answer({ text, sources }: { text: string; sources: Source[] }) {
-  const parts = text.split(/(\[\d+\])/)
+/** Why the agent was made to answer, by the response's `stop`. */
+const STOP_NOTES: Record<Exclude<AskResponse['stop'], 'answered'>, string> = {
+  max_steps: 'it used up its step budget',
+  context: 'the conversation grew too long',
+  empty: 'the model sent an empty reply',
+}
+
+function Answer({ reply }: { reply: AskResponse }) {
   return (
-    <p className="answer">
-      {parts.map((part, i) => {
-        const n = /^\[(\d+)\]$/.exec(part)?.[1]
-        if (n && Number(n) >= 1 && Number(n) <= sources.length) {
-          return (
-            <a key={i} className="cite" href={`#source-${n}`}>
-              {part}
-            </a>
-          )
-        }
-        return part
-      })}
-    </p>
+    <>
+      <h2>Answer</h2>
+      {reply.stop !== 'answered' && (
+        <p className="note">
+          The agent had to answer before it was done: {STOP_NOTES[reply.stop]}.
+        </p>
+      )}
+      <p className="answer">{reply.answer || '(the model gave no answer)'}</p>
+      <h2>Documents seen</h2>
+      <DocumentList documents={reply.sources} />
+    </>
+  )
+}
+
+function DocumentList({ documents }: { documents: Document[] }) {
+  if (documents.length === 0) return <p className="empty">No documents seen.</p>
+  return (
+    <ol className="sources">
+      {documents.map((d) => (
+        <li key={d.doc_id}>
+          <div className="source-head">
+            <span className="source-path">{d.doc_id}</span>
+            <span>{d.source_type}</span>
+          </div>
+          {d.title && <p className="source-text">{d.title}</p>}
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -53,7 +76,7 @@ function SourceList({ sources }: { sources: Source[] }) {
   return (
     <ol className="sources">
       {sources.map((s, i) => (
-        <li key={i} id={`source-${i + 1}`}>
+        <li key={i}>
           <div className="source-head">
             <span className="source-path">{s.source}</span>
             <span className="source-score">{s.score.toFixed(3)}</span>
@@ -97,13 +120,12 @@ function App() {
     setOutcome({ state: 'loading', action })
 
     try {
-      const body = { query: trimmed, k, mode }
       if (action === 'ask') {
-        const res = await ask(body, controller.signal)
-        setOutcome({ state: 'done', action, query: trimmed, answer: res.answer, sources: res.sources })
+        const reply = await ask({ query: trimmed, mode }, controller.signal)
+        setOutcome({ state: 'answered', reply })
       } else {
-        const res = await search(body, controller.signal)
-        setOutcome({ state: 'done', action, query: trimmed, sources: res.results })
+        const res = await search({ query: trimmed, k, mode }, controller.signal)
+        setOutcome({ state: 'searched', results: res.results })
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return
@@ -164,7 +186,7 @@ function App() {
             </select>
           </label>
           <label>
-            Passages
+            Search results
             <input
               type="number"
               min={1}
@@ -186,23 +208,20 @@ function App() {
 
       <section className="results" aria-live="polite" aria-busy={busy}>
         {outcome.state === 'loading' && (
-          <p className="pending">{outcome.action === 'ask' ? 'Thinking…' : 'Searching…'}</p>
+          <p className="pending">
+            {outcome.action === 'ask' ? 'Researching… this can take a while.' : 'Searching…'}
+          </p>
         )}
         {outcome.state === 'error' && (
           <p className="error" role="alert">
             {outcome.message}
           </p>
         )}
-        {outcome.state === 'done' && (
+        {outcome.state === 'answered' && <Answer reply={outcome.reply} />}
+        {outcome.state === 'searched' && (
           <>
-            {outcome.answer !== undefined && (
-              <>
-                <h2>Answer</h2>
-                <Answer text={outcome.answer} sources={outcome.sources} />
-              </>
-            )}
-            <h2>{outcome.answer !== undefined ? 'Sources' : 'Results'}</h2>
-            <SourceList sources={outcome.sources} />
+            <h2>Results</h2>
+            <SourceList sources={outcome.results} />
           </>
         )}
       </section>

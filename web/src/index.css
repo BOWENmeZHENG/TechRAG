@@ -175,11 +175,9 @@ button:disabled {
   white-space: pre-wrap;
 }
 
-.cite {
-  color: var(--accent);
-  text-decoration: none;
-  font-size: 0.85em;
-  vertical-align: super;
+.note {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
 }
 
 .pending,
@@ -204,11 +202,6 @@ button:disabled {
   padding: 0.75rem 1rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
-  scroll-margin-top: 1rem;
-}
-
-.sources li:target {
-  border-color: var(--accent);
 }
 
 .source-head {
