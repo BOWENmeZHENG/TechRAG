@@ -171,43 +171,46 @@ uv run --group data dvc params diff  # settings in params.yaml changed since the
 uv run --group data dvc dag          # the pipeline's stages and how they depend on each other
 ```
 
-## Docker
+<!-- ## Docker
 
-Docker is for running the app, not for development. Build the index and run evaluations
-locally with `uv run ...` as above. The image runs `techrag-ingest` once at build
-time and does not include `eval/`, so to pick up changes to `data/quicktest/` or the code you rebuild
-the image rather than re-ingesting inside a container.
+Docker is for running the app, not for development; build the benchmark indexes and run
+evaluations locally with `uv run ...` as above. The app searches the
+[sample documents](#sample-documents) and answers questions from the retrieved passages in a single
+call to `llama3.2:3b`. It does not run the agent.
 
 ```sh
-docker compose up --build
+docker compose up --build -d
 docker compose exec ollama ollama pull llama3.2:3b   # once
 ```
 
-Builds the API image and the web UI image and starts them alongside an Ollama container. The
-web UI is on `http://localhost:8080` (nginx serves the built React app from [web/](web/) and
-forwards `/api/*` to the API), and the API is on `http://localhost:8000`, with interactive docs
-at `/docs`. The image runs
-`techrag-ingest` on the [sample documents](#sample-documents) at build time and serves that index
-(`.index/quicktest`), so the index and the embedding model are baked in and the container needs no
-network access to the Hugging Face Hub at runtime.
-Rebuild (`docker compose up --build`) after changing the docs in `data/quicktest/`.
+This builds the API and web UI images and starts them alongside an Ollama container. The web UI
+is on `http://localhost:8080` (nginx serves the built React app from [web/](web/) and forwards
+`/api/*` to the API), and the API is on `http://localhost:8000`, with interactive docs at `/docs`.
+Stop the containers with `docker compose down`.
 
-- The pulled model is stored in the `ollama` volume, so pulling it is only needed once.
+- The API image runs `techrag-ingest` at build time, so the index (`.index/quicktest`) and the
+  embedding model are baked in and the container needs no network access to the Hugging Face Hub
+  at runtime. To pick up changes to `data/quicktest/` or the code, run
+  `docker compose up --build -d` again.
+- The pulled model is stored in the `ollama` volume, so pulling it is only needed once. Search
+  works without it, but asking a question fails until it is pulled.
 - The container listens on `0.0.0.0` and runs as a non-root user. Extra `techrag-serve`
   options (such as `--llm`) can be added under `command:` in
   [docker-compose.yml](docker-compose.yml); the existing `--ollama-url` points at the
   `ollama` service.
 - The image has a healthcheck that polls `/healthz`.
 
-To build and run the API image on its own:
+To build and run the API image on its own, using the Ollama installed on your machine:
 
 ```sh
+ollama pull llama3.2:3b   # once
 docker build -t techrag .
 docker run --rm -p 8000:8000 techrag --ollama-url http://host.docker.internal:11434
 ```
 
-`host.docker.internal` works on Docker Desktop; on Linux add
-`--add-host host.docker.internal:host-gateway`.
+`host.docker.internal` works on Docker Desktop. On Linux, add
+`--add-host host.docker.internal:host-gateway` and set `OLLAMA_HOST` so that Ollama listens on an
+address the container can reach (by default it listens only on `127.0.0.1`).
 
 ### Sample documents
 
@@ -226,7 +229,7 @@ that).
 
 CI builds both images, starts the API and web containers without Ollama, and checks through the web
 UI's proxy that the parental leave question ranks `hr/parental_leave.md` first. Keep that true when
-you edit these documents.
+you edit these documents. -->
 
 ## Development
 
