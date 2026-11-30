@@ -4,7 +4,7 @@
 reasoning LLM directs its own research: it decides what to search for, which documents to read and
 when it has enough evidence to answer.
 
-On 500 questions from [EnterpriseRAG-Bench](#evaluation), the agent
+On 500 questions from [EnterpriseRAG-Bench](#running-the-project), the agent
 **scored 41% higher than single-shot RAG** (0.745 vs. 0.529; 95% bootstrap CI for the +0.215 gain:
 +0.176 to +0.256) with the same model and index, at about 1.6 times the time per question. The
 reported results use an off-the-shelf `qwen3.5:9b`. Scores come from an LLM judge on a
@@ -103,7 +103,7 @@ Pull the model that answers, researches and judges (needs Ollama installed and r
 ollama pull qwen3.5:9b
 ```
 
-## Evaluation
+## Running the project
 
 The 500 questions of EnterpriseRAG-Bench come in ten types, from direct lookups to questions that
 need many documents or have no answer in the corpus; see
