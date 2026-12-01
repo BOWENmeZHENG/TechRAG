@@ -2,16 +2,18 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ApiError,
   ask,
-  getHealth,
+  getDataset,
+  getDatasets,
   search,
-  type HealthResponse,
+  type AskResponse,
+  type Document,
   type Mode,
   type Source,
 } from './api.ts'
 
 type Status =
   | { state: 'loading' }
-  | { state: 'ready'; health: HealthResponse }
+  | { state: 'ready'; chunks: number }
   | { state: 'down'; message: string }
 
 type Action = 'ask' | 'search'
@@ -20,7 +22,8 @@ type Outcome =
   | { state: 'idle' }
   | { state: 'loading'; action: Action }
   | { state: 'error'; message: string }
-  | { state: 'done'; action: Action; query: string; answer?: string; sources: Source[] }
+  | { state: 'answered'; reply: AskResponse }
+  | { state: 'searched'; results: Source[] }
 
 const MODES: { value: Mode; label: string }[] = [
   { value: 'dense', label: 'Dense (embeddings)' },
@@ -28,23 +31,54 @@ const MODES: { value: Mode; label: string }[] = [
   { value: 'hybrid', label: 'Hybrid' },
 ]
 
-/** Render an answer, turning citations like [2] into links to the matching source. */
-function Answer({ text, sources }: { text: string; sources: Source[] }) {
-  const parts = text.split(/(\[\d+\])/)
+const BENCHMARK_EXAMPLE =
+  'When is the 48-hour throughput and latency benchmark on the dedicated pool due to be completed?'
+
+/** The question shown in the empty question box, by dataset. */
+const EXAMPLES: Record<string, string> = {
+  quicktest: 'What is our parental leave policy?',
+  dev_1000: BENCHMARK_EXAMPLE,
+  dev_2000: BENCHMARK_EXAMPLE,
+  dev_4000: BENCHMARK_EXAMPLE,
+}
+
+/** Why the agent was made to answer, by the response's `stop`. */
+const STOP_NOTES: Record<Exclude<AskResponse['stop'], 'answered'>, string> = {
+  max_steps: 'it used up its step budget',
+  context: 'the conversation grew too long',
+  empty: 'the model sent an empty reply',
+}
+
+function Answer({ reply }: { reply: AskResponse }) {
   return (
-    <p className="answer">
-      {parts.map((part, i) => {
-        const n = /^\[(\d+)\]$/.exec(part)?.[1]
-        if (n && Number(n) >= 1 && Number(n) <= sources.length) {
-          return (
-            <a key={i} className="cite" href={`#source-${n}`}>
-              {part}
-            </a>
-          )
-        }
-        return part
-      })}
-    </p>
+    <>
+      <h2>Answer</h2>
+      {reply.stop !== 'answered' && (
+        <p className="note">
+          The agent had to answer before it was done: {STOP_NOTES[reply.stop]}.
+        </p>
+      )}
+      <p className="answer">{reply.answer || '(the model gave no answer)'}</p>
+      <h2>Documents seen</h2>
+      <DocumentList documents={reply.sources} />
+    </>
+  )
+}
+
+function DocumentList({ documents }: { documents: Document[] }) {
+  if (documents.length === 0) return <p className="empty">No documents seen.</p>
+  return (
+    <ol className="sources">
+      {documents.map((d) => (
+        <li key={d.doc_id}>
+          <div className="source-head">
+            <span className="source-path">{d.doc_id}</span>
+            <span>{d.source_type}</span>
+          </div>
+          {d.title && <p className="source-text">{d.title}</p>}
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -53,7 +87,7 @@ function SourceList({ sources }: { sources: Source[] }) {
   return (
     <ol className="sources">
       {sources.map((s, i) => (
-        <li key={i} id={`source-${i + 1}`}>
+        <li key={i}>
           <div className="source-head">
             <span className="source-path">{s.source}</span>
             <span className="source-score">{s.score.toFixed(3)}</span>
@@ -67,6 +101,9 @@ function SourceList({ sources }: { sources: Source[] }) {
 
 function App() {
   const [status, setStatus] = useState<Status>({ state: 'loading' })
+  const [datasets, setDatasets] = useState<string[]>([])
+  // Undefined until the server has listed its datasets.
+  const [dataset, setDataset] = useState<string>()
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<Mode>('hybrid')
   const [k, setK] = useState(5)
@@ -75,13 +112,28 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getHealth(controller.signal)
-      .then((health) => setStatus({ state: 'ready', health }))
+    getDatasets(controller.signal)
+      .then((list) => {
+        setDatasets(list.datasets)
+        setDataset(list.default)
+      })
       .catch((e: Error) => {
         if (e.name !== 'AbortError') setStatus({ state: 'down', message: e.message })
       })
     return () => controller.abort()
   }, [])
+
+  // Have the server load the selected dataset now, and show its size.
+  useEffect(() => {
+    if (dataset === undefined) return
+    const controller = new AbortController()
+    getDataset(dataset, controller.signal)
+      .then((info) => setStatus({ state: 'ready', chunks: info.chunks }))
+      .catch((e: Error) => {
+        if (e.name !== 'AbortError') setStatus({ state: 'down', message: e.message })
+      })
+    return () => controller.abort()
+  }, [dataset])
 
   // Cancel any request still running when the page unmounts.
   useEffect(() => () => inflight.current?.abort(), [])
@@ -97,13 +149,12 @@ function App() {
     setOutcome({ state: 'loading', action })
 
     try {
-      const body = { query: trimmed, k, mode }
       if (action === 'ask') {
-        const res = await ask(body, controller.signal)
-        setOutcome({ state: 'done', action, query: trimmed, answer: res.answer, sources: res.sources })
+        const reply = await ask({ query: trimmed, mode, dataset }, controller.signal)
+        setOutcome({ state: 'answered', reply })
       } else {
-        const res = await search(body, controller.signal)
-        setOutcome({ state: 'done', action, query: trimmed, sources: res.results })
+        const res = await search({ query: trimmed, k, mode, dataset }, controller.signal)
+        setOutcome({ state: 'searched', results: res.results })
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return
@@ -112,6 +163,16 @@ function App() {
         message: e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong',
       })
     }
+  }
+
+  function selectDataset(name: string) {
+    // Nothing would reload, so the status would stay at "loading".
+    if (name === dataset) return
+    // Results from the previous dataset would be misleading.
+    inflight.current?.abort()
+    setOutcome({ state: 'idle' })
+    setStatus({ state: 'loading' })
+    setDataset(name)
   }
 
   function onSubmit(e: FormEvent) {
@@ -128,8 +189,9 @@ function App() {
         <h1>TechRAG</h1>
         <p className="tagline">Ask questions about technical documentation.</p>
         <p className={`status ${status.state}`} role="status">
-          {status.state === 'loading' && 'Connecting…'}
-          {status.state === 'ready' && `${status.health.chunks} chunks indexed`}
+          {status.state === 'loading' &&
+            (dataset === undefined ? 'Connecting…' : 'Loading dataset…')}
+          {status.state === 'ready' && `${status.chunks} chunks indexed`}
           {status.state === 'down' && status.message}
         </p>
       </header>
@@ -141,7 +203,7 @@ function App() {
         <textarea
           id="query"
           rows={2}
-          placeholder="What is our parental leave policy?"
+          placeholder={EXAMPLES[dataset ?? ''] ?? 'Ask a question'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -154,6 +216,20 @@ function App() {
 
         <div className="controls">
           <label>
+            Dataset
+            <select
+              value={dataset ?? ''}
+              disabled={datasets.length === 0}
+              onChange={(e) => selectDataset(e.target.value)}
+            >
+              {datasets.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
             Mode
             <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
               {MODES.map((m) => (
@@ -164,7 +240,7 @@ function App() {
             </select>
           </label>
           <label>
-            Passages
+            Search results
             <input
               type="number"
               min={1}
@@ -186,23 +262,20 @@ function App() {
 
       <section className="results" aria-live="polite" aria-busy={busy}>
         {outcome.state === 'loading' && (
-          <p className="pending">{outcome.action === 'ask' ? 'Thinking…' : 'Searching…'}</p>
+          <p className="pending">
+            {outcome.action === 'ask' ? 'Researching… this can take a while.' : 'Searching…'}
+          </p>
         )}
         {outcome.state === 'error' && (
           <p className="error" role="alert">
             {outcome.message}
           </p>
         )}
-        {outcome.state === 'done' && (
+        {outcome.state === 'answered' && <Answer reply={outcome.reply} />}
+        {outcome.state === 'searched' && (
           <>
-            {outcome.answer !== undefined && (
-              <>
-                <h2>Answer</h2>
-                <Answer text={outcome.answer} sources={outcome.sources} />
-              </>
-            )}
-            <h2>{outcome.answer !== undefined ? 'Sources' : 'Results'}</h2>
-            <SourceList sources={outcome.sources} />
+            <h2>Results</h2>
+            <SourceList sources={outcome.results} />
           </>
         )}
       </section>

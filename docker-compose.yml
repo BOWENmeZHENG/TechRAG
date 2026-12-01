@@ -3,9 +3,23 @@ services:
     build: .
     ports:
       - "8000:8000"
-    command: ["--ollama-url", "http://ollama:11434"]
-    depends_on:
-      - ollama
+    command:
+      # Ollama runs on the host, not in a container.
+      - --ollama-url
+      - http://host.docker.internal:11434
+      # Besides the sample documents built into the image, offer each subset in data/subsets/ that
+      # has an index of the same name in .index/.
+      - --subsets-dir
+      - data/subsets
+      - --indexes-dir
+      - host-index
+    volumes:
+      - ./data/subsets:/app/data/subsets:ro
+      # Not at /app/.index, which would hide the sample index built into the image.
+      - ./.index:/app/host-index:ro
+    # Docker Desktop defines this name itself; Linux needs the mapping.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   web:
     build: ./web
@@ -13,11 +27,3 @@ services:
       - "8080:8080"
     depends_on:
       - techrag
-
-  ollama:
-    image: ollama/ollama
-    volumes:
-      - ollama:/root/.ollama
-
-volumes:
-  ollama:

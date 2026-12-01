@@ -33,10 +33,10 @@ jobs:
       - name: Build the API and web images
         run: docker compose build techrag web
 
-      # Without Ollama: its image is large, and search does not need it.
+      # No Ollama runs here: search does not need it.
       - name: Start the API and web containers
         run: |
-          docker compose up -d --wait --wait-timeout 180 --no-deps techrag
+          docker compose up -d --wait --wait-timeout 180 techrag
           docker compose up -d --wait --wait-timeout 60 --no-deps web
 
       # Through the web container, so its nginx proxy to the API is covered too. The retries give

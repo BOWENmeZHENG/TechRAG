@@ -6,6 +6,8 @@ export interface SearchRequest {
   query: string
   k?: number
   mode?: Mode
+  /** A name from the dataset list; the server's default dataset if omitted. */
+  dataset?: string
 }
 
 export interface Source {
@@ -20,14 +22,40 @@ export interface SearchResponse {
   results: Source[]
 }
 
-export interface AskResponse {
-  answer: string
-  /** Numbered by position: a citation like [2] refers to sources[1]. */
-  sources: Source[]
+export interface AskRequest {
+  query: string
+  mode?: Mode
+  /** As in SearchRequest. */
+  dataset?: string
 }
 
-export interface HealthResponse {
-  status: string
+/** A document the agent was shown while researching. */
+export interface Document {
+  doc_id: string
+  /** Null, like title, if the document is not in the server's documents folder. */
+  source_type: string | null
+  title: string | null
+}
+
+export interface AskResponse {
+  /** Empty if the model gave no answer. */
+  answer: string
+  /** In order of first appearance. */
+  sources: Document[]
+  /** Model turns taken, not counting a forced final answer. */
+  steps: number
+  /** Anything but "answered" means the agent had to answer before it was done. */
+  stop: 'answered' | 'max_steps' | 'context' | 'empty'
+}
+
+export interface DatasetsResponse {
+  default: string
+  /** Every dataset's name, the default one first. */
+  datasets: string[]
+}
+
+export interface DatasetResponse {
+  name: string
   chunks: number
 }
 
@@ -72,7 +100,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json()
 }
 
-function post<T>(path: string, body: SearchRequest, signal?: AbortSignal): Promise<T> {
+function post<T>(path: string, body: SearchRequest | AskRequest, signal?: AbortSignal): Promise<T> {
   return request<T>(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -81,8 +109,12 @@ function post<T>(path: string, body: SearchRequest, signal?: AbortSignal): Promi
   })
 }
 
-export const getHealth = (signal?: AbortSignal) => request<HealthResponse>('/healthz', { signal })
+export const getDatasets = (signal?: AbortSignal) =>
+  request<DatasetsResponse>('/datasets', { signal })
+/** Loads the dataset on the server if it isn't loaded yet, which can take a while. */
+export const getDataset = (name: string, signal?: AbortSignal) =>
+  request<DatasetResponse>(`/datasets/${encodeURIComponent(name)}`, { signal })
 export const search = (body: SearchRequest, signal?: AbortSignal) =>
   post<SearchResponse>('/search', body, signal)
-export const ask = (body: SearchRequest, signal?: AbortSignal) =>
+export const ask = (body: AskRequest, signal?: AbortSignal) =>
   post<AskResponse>('/ask', body, signal)

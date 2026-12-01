@@ -80,8 +80,8 @@ What you need depends on what you run:
 | Requirement | Needed for |
 | --- | --- |
 | uv and Python 3.12+ (uv can download Python for you) | Everything run with `uv run` |
-| Ollama, installed and running | The agent, the baseline and the judge |
-| Docker with Compose | The containerized app; Compose starts its own Ollama |
+| Ollama, installed and running | The agent, the baseline, the judge and the containerized app |
+| Docker with Compose | The containerized app |
 | AWS credentials | Pulling or pushing data with DVC |
 
 Install the dependencies, the `techrag-*` commands and the dev tools (pytest, ruff):
@@ -140,6 +140,13 @@ Compare the two results:
 uv run techrag-compare eval/baseline.jsonl eval/agent.jsonl
 ```
 
+Ask the agent a question of your own. It prints each search and read, then the answer, without
+grading or saving anything:
+
+```sh
+uv run techrag-agent --ask "your question"
+```
+
 Run any command with `--help` for its options.
 
 ## Experiment tracking
@@ -171,48 +178,52 @@ uv run --group data dvc params diff  # settings in params.yaml changed since the
 uv run --group data dvc dag          # the pipeline's stages and how they depend on each other
 ```
 
-<!-- ## Docker
+## Docker
 
-Docker is for running the app, not for development; build the benchmark indexes and run
-evaluations locally with `uv run ...` as above. The app searches the
-[sample documents](#sample-documents) and answers questions from the retrieved passages in a single
-call to `llama3.2:3b`. It does not run the agent.
+Use Docker to run the app, and `uv run` for development and evaluation. By default, the app searches
+[data/quicktest/](data/quicktest/), not the benchmark: five short, fictional company documents on
+HR, engineering and IT. They are for checking that the app works, not for measuring retrieval or
+answer quality (see [Results](#results) for that). You can also choose a benchmark subset, as
+described below.
+
+With Ollama running on your machine and the model pulled:
 
 ```sh
 docker compose up --build -d
-docker compose exec ollama ollama pull llama3.2:3b   # once
 ```
 
-This builds the API and web UI images and starts them alongside an Ollama container. The web UI
-is on `http://localhost:8080` (nginx serves the built React app from [web/](web/) and forwards
-`/api/*` to the API), and the API is on `http://localhost:8000`, with interactive docs at `/docs`.
-Stop the containers with `docker compose down`.
+Open the web UI at `http://localhost:8080`, enter a question such as "What is our parental leave
+policy?", and choose:
 
-- The API image runs `techrag-ingest` at build time, so the index (`.index/quicktest`) and the
-  embedding model are baked in and the container needs no network access to the Hugging Face Hub
-  at runtime. To pick up changes to `data/quicktest/` or the code, run
-  `docker compose up --build -d` again.
-- The pulled model is stored in the `ollama` volume, so pulling it is only needed once. Search
-  works without it, but asking a question fails until it is pulled.
-- The container listens on `0.0.0.0` and runs as a non-root user. Extra `techrag-serve`
-  options (such as `--llm`) can be added under `command:` in
-  [docker-compose.yml](docker-compose.yml); the existing `--ollama-url` points at the
-  `ollama` service.
-- The image has a healthcheck that polls `/healthz`.
+- **Ask:** the agent researches the question, then shows its answer and the documents it saw.
+- **Search only:** see the best-matching passages and their scores, without calling the language
+  model.
 
-To build and run the API image on its own, using the Ollama installed on your machine:
+Both can use dense (embedding), BM25 (keyword) or hybrid search. The same features are available
+through the API's `POST /ask` and `POST /search`; try them at `http://localhost:8000/docs`.
+
+Answers are slow if Ollama has no GPU, since each question takes several model calls. After changing
+code or documents, run the command again to rebuild.
+
+To search a benchmark subset, pick it from the **Dataset** menu, or set `dataset` in an API request
+(`GET /datasets` lists the names). A subset is offered if it is in `data/subsets/` and has an index of
+the same name in `.index/`: build both (see [Running the project](#running-the-project)) or pull them
+with DVC (see [Experiment tracking](#experiment-tracking)). They are read from your machine, not
+built into the image. After adding or rebuilding one, run `docker compose restart techrag`.
+
+Other common commands:
 
 ```sh
-ollama pull llama3.2:3b   # once
-docker build -t techrag .
-docker run --rm -p 8000:8000 techrag --ollama-url http://host.docker.internal:11434
+docker compose ps               # list running containers and their status
+docker compose logs -f          # follow the logs (Ctrl+C to quit)
+docker compose logs -f techrag  # follow only the API's logs
+docker compose restart          # restart the containers, without rebuilding
+docker compose stop             # stop the containers but keep them
+docker compose start            # start stopped containers again
+docker compose down             # stop and remove the containers
 ```
 
-`host.docker.internal` works on Docker Desktop. On Linux, add
-`--add-host host.docker.internal:host-gateway` and set `OLLAMA_HOST` so that Ollama listens on an
-address the container can reach (by default it listens only on `127.0.0.1`).
-
-### Sample documents
+<!-- ### Sample documents
 
 [data/quicktest/](data/quicktest/) holds five short, fictional company documents, so the image
 builds from a fresh clone without the benchmark or access to the DVC remote. They are for checking
