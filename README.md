@@ -180,7 +180,11 @@ uv run --group data dvc dag          # the pipeline's stages and how they depend
 
 ## Docker
 
-Use Docker to run the app, and `uv run` for development and evaluation. 
+Use Docker to run the app, and `uv run` for development and evaluation. By default, the app searches
+[data/quicktest/](data/quicktest/), not the benchmark: five short, fictional company documents on
+HR, engineering and IT. They are for checking that the app works, not for measuring retrieval or
+answer quality (see [Results](#results) for that).
+
 With Ollama running on your machine and the model pulled:
 
 ```sh
@@ -199,6 +203,20 @@ through the API's `POST /ask` and `POST /search`; try them at `http://localhost:
 
 Answers are slow if Ollama has no GPU, since each question takes several model calls. After changing
 code or documents, run the command again to rebuild.
+
+To search a benchmark subset instead, first build it and its index (see
+[Running the project](#running-the-project)) or pull them with DVC (see
+[Experiment tracking](#experiment-tracking)). Then create a `.env` file from
+[.env.example](.env.example), set `TECHRAG_SUBSET` in it to the subset's folder name in
+`data/subsets/`, and start the app:
+
+```sh
+cp .env.example .env           # once, then edit TECHRAG_SUBSET if needed
+docker compose up --build -d
+```
+
+The subset and its index are read from your machine, not built into the image. To switch back to the
+sample documents, delete `.env` and run `docker compose up -d`.
 
 Other common commands:
 
