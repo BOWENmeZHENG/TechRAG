@@ -3,9 +3,11 @@ services:
     build: .
     ports:
       - "8000:8000"
-    command: ["--ollama-url", "${TECHRAG_OLLAMA_URL:-http://ollama:11434}"]
-    depends_on:
-      - ollama
+    # Ollama runs on the host, not in a container.
+    command: ["--ollama-url", "http://host.docker.internal:11434"]
+    # Docker Desktop defines this name itself; Linux needs the mapping.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   web:
     build: ./web
@@ -13,13 +15,3 @@ services:
       - "8080:8080"
     depends_on:
       - techrag
-
-  ollama:
-    image: ollama/ollama
-    # 0 when answering with the Ollama installed on the host (see README).
-    scale: ${TECHRAG_OLLAMA_CONTAINERS:-1}
-    volumes:
-      - ollama:/root/.ollama
-
-volumes:
-  ollama:

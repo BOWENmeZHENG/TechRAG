@@ -80,8 +80,8 @@ What you need depends on what you run:
 | Requirement | Needed for |
 | --- | --- |
 | uv and Python 3.12+ (uv can download Python for you) | Everything run with `uv run` |
-| Ollama, installed and running | The agent, the baseline and the judge |
-| Docker with Compose | The containerized app; Compose starts its own Ollama |
+| Ollama, installed and running | The agent, the baseline, the judge and the containerized app |
+| Docker with Compose | The containerized app |
 | AWS credentials | Pulling or pushing data with DVC |
 
 Install the dependencies, the `techrag-*` commands and the dev tools (pytest, ruff):
@@ -180,17 +180,16 @@ uv run --group data dvc dag          # the pipeline's stages and how they depend
 
 ## Docker
 
-Docker is for running the app, not for development; build the benchmark indexes and run
-evaluations locally with `uv run ...` as above. The app searches the
-[sample documents](#sample-documents) and answers questions with the agent, using `qwen3.5:9b`.
-Each question takes several model calls, so it is slow if Ollama has no GPU.
+Use Docker to run the app, and uv run for development and evaluation. Each question takes several model calls, so answers are slow if Ollama has no GPU.
+
+Ollama runs on your machine, not in Docker. With it running and the model pulled, as in
+[Setup](#setup):
 
 ```sh
 docker compose up --build -d
-docker compose exec ollama ollama pull qwen3.5:9b   # once
 ```
 
-This builds the API and web UI images and starts them alongside an Ollama container. The web UI
+This builds the API and web UI images and starts them. The web UI
 is on `http://localhost:8080` (nginx serves the built React app from [web/](web/) and forwards
 `/api/*` to the API), and the API is on `http://localhost:8000`, with interactive docs at `/docs`.
 Stop the containers with `docker compose down`.
@@ -199,23 +198,14 @@ Stop the containers with `docker compose down`.
   (`.index/quicktest`) and the embedding model are baked in and the container needs no network
   access to the Hugging Face Hub at runtime. To pick up changes to `data/quicktest/` or the code, run
   `docker compose up --build -d` again.
-- The pulled model is stored in the `ollama` volume, so pulling it is only needed once. Search
-  works without it, but asking a question fails until it is pulled.
+- Search works without Ollama, but asking a question needs it running with the model pulled.
 - The container listens on `0.0.0.0` and runs as a non-root user. Extra `techrag-serve`
   options (such as `--llm`) can be added under `command:` in
-  [docker-compose.yml](docker-compose.yml); the existing `--ollama-url` points at the
-  `ollama` service unless `TECHRAG_OLLAMA_URL` is set.
+  [docker-compose.yml](docker-compose.yml); the existing `--ollama-url` points at Ollama on
+  your machine.
 - The image has a healthcheck that polls `/healthz`.
-
-Ollama in a container cannot use a Mac's GPU. To answer with the Ollama installed on your machine, 
-copy the settings in [.env.example](.env.example) to `.env`:
-
-```sh
-cp .env.example .env
-docker compose up --build -d   # starts only the API and web UI
-```
-
-Pull the model on your machine, as in [Setup](#setup), instead of in the container.
+- On Linux, also set `OLLAMA_HOST` so that Ollama listens on an address the containers can reach
+  (by default it listens only on `127.0.0.1`).
 
 <!-- ### Sample documents
 
