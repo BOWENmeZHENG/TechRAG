@@ -180,32 +180,25 @@ uv run --group data dvc dag          # the pipeline's stages and how they depend
 
 ## Docker
 
-Use Docker to run the app, and uv run for development and evaluation. Each question takes several model calls, so answers are slow if Ollama has no GPU.
-
-Ollama runs on your machine, not in Docker. With it running and the model pulled, as in
-[Setup](#setup):
+Use Docker to run the app, and `uv run` for development and evaluation. 
+With Ollama running on your machine and the model pulled:
 
 ```sh
 docker compose up --build -d
 ```
 
-This builds the API and web UI images and starts them. The web UI
-is on `http://localhost:8080` (nginx serves the built React app from [web/](web/) and forwards
-`/api/*` to the API), and the API is on `http://localhost:8000`, with interactive docs at `/docs`.
-Stop the containers with `docker compose down`.
+Open the web UI at `http://localhost:8080`, enter a question such as "What is our parental leave
+policy?", and choose:
 
-- The API image runs `techrag-ingest` at build time, so the documents, the index
-  (`.index/quicktest`) and the embedding model are baked in and the container needs no network
-  access to the Hugging Face Hub at runtime. To pick up changes to `data/quicktest/` or the code, run
-  `docker compose up --build -d` again.
-- Search works without Ollama, but asking a question needs it running with the model pulled.
-- The container listens on `0.0.0.0` and runs as a non-root user. Extra `techrag-serve`
-  options (such as `--llm`) can be added under `command:` in
-  [docker-compose.yml](docker-compose.yml); the existing `--ollama-url` points at Ollama on
-  your machine.
-- The image has a healthcheck that polls `/healthz`.
-- On Linux, also set `OLLAMA_HOST` so that Ollama listens on an address the containers can reach
-  (by default it listens only on `127.0.0.1`).
+- **Ask:** the agent researches the question, then shows its answer and the documents it saw.
+- **Search only:** see the best-matching passages and their scores, without calling the language
+  model.
+
+Both can use dense (embedding), BM25 (keyword) or hybrid search. The same features are available
+through the API's `POST /ask` and `POST /search`; try them at `http://localhost:8000/docs`.
+
+Answers are slow if Ollama has no GPU, since each question takes several model calls. After changing
+code or documents, run the command again to rebuild. Stop the app with `docker compose down`.
 
 <!-- ### Sample documents
 
