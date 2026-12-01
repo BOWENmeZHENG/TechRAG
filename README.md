@@ -198,7 +198,19 @@ Both can use dense (embedding), BM25 (keyword) or hybrid search. The same featur
 through the API's `POST /ask` and `POST /search`; try them at `http://localhost:8000/docs`.
 
 Answers are slow if Ollama has no GPU, since each question takes several model calls. After changing
-code or documents, run the command again to rebuild. Stop the app with `docker compose down`.
+code or documents, run the command again to rebuild.
+
+Other common commands:
+
+```sh
+docker compose ps               # list running containers and their status
+docker compose logs -f          # follow the logs (Ctrl+C to quit)
+docker compose logs -f techrag  # follow only the API's logs
+docker compose restart          # restart the containers, without rebuilding
+docker compose stop             # stop the containers but keep them
+docker compose start            # start stopped containers again
+docker compose down             # stop and remove the containers
+```
 
 <!-- ### Sample documents
 
