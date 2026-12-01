@@ -178,7 +178,7 @@ uv run --group data dvc params diff  # settings in params.yaml changed since the
 uv run --group data dvc dag          # the pipeline's stages and how they depend on each other
 ```
 
-<!-- ## Docker
+## Docker
 
 Docker is for running the app, not for development; build the benchmark indexes and run
 evaluations locally with `uv run ...` as above. The app searches the
@@ -204,22 +204,20 @@ Stop the containers with `docker compose down`.
 - The container listens on `0.0.0.0` and runs as a non-root user. Extra `techrag-serve`
   options (such as `--llm`) can be added under `command:` in
   [docker-compose.yml](docker-compose.yml); the existing `--ollama-url` points at the
-  `ollama` service.
+  `ollama` service unless `TECHRAG_OLLAMA_URL` is set.
 - The image has a healthcheck that polls `/healthz`.
 
-To build and run the API image on its own, using the Ollama installed on your machine:
+Ollama in a container cannot use a Mac's GPU. To answer with the Ollama installed on your machine, 
+copy the settings in [.env.example](.env.example) to `.env`:
 
 ```sh
-ollama pull qwen3.5:9b   # once
-docker build -t techrag .
-docker run --rm -p 8000:8000 techrag --ollama-url http://host.docker.internal:11434
+cp .env.example .env
+docker compose up --build -d   # starts only the API and web UI
 ```
 
-`host.docker.internal` works on Docker Desktop. On Linux, add
-`--add-host host.docker.internal:host-gateway` and set `OLLAMA_HOST` so that Ollama listens on an
-address the container can reach (by default it listens only on `127.0.0.1`).
+Pull the model on your machine, as in [Setup](#setup), instead of in the container.
 
-### Sample documents
+<!-- ### Sample documents
 
 [data/quicktest/](data/quicktest/) holds five short, fictional company documents, so the image
 builds from a fresh clone without the benchmark or access to the DVC remote. They are for checking
