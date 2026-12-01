@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from techrag import api as api_module
-from techrag.api import create_app
+from techrag.api import Dataset, create_app, find_datasets
 from techrag.common.config import MAX_STEPS
 from techrag.core import embed as embed_module
 from techrag.core.ingest import Chunk, embed_and_store
@@ -212,3 +212,103 @@ def test_model_is_loaded_once_across_requests(client: TestClient) -> None:
         client.post("/search", json={"query": "find beta"})
 
     assert FakeSentenceTransformer.loads == 1
+
+
+@pytest.fixture
+def other(tmp_path: Path, fake_model) -> tuple[Path, Path]:
+    """A subsets folder and an indexes folder holding one dataset, ``small``."""
+    subsets, indexes = tmp_path / "subsets", tmp_path / "indexes"
+    (subsets / "small" / "wiki").mkdir(parents=True)
+    (subsets / "small" / "wiki" / "c.md").write_text("# Gamma notes\n\ngamma")
+    (subsets / "unindexed").mkdir()
+    embed_and_store([Chunk(Path("wiki/c.md"), "gamma")], index_dir=indexes / "small")
+    return subsets, indexes
+
+
+@pytest.fixture
+def two_datasets(retriever: Retriever, docs: DocStore, other: tuple[Path, Path]) -> TestClient:
+    others = find_datasets(*other, "fake-model")
+    chat = search_then_answer("gamma")
+    return TestClient(create_app(retriever, docs, chat, "main", others))
+
+
+def test_find_datasets_needs_both_a_subset_and_its_index(other: tuple[Path, Path]) -> None:
+    subsets, indexes = other
+
+    assert list(find_datasets(subsets, indexes, "fake-model")) == ["small"]
+    assert find_datasets(subsets / "missing", indexes, "fake-model") == {}
+
+
+def test_datasets_lists_the_default_first(two_datasets: TestClient) -> None:
+    response = two_datasets.get("/datasets")
+
+    assert response.json() == {"default": "main", "datasets": ["main", "small"]}
+
+
+@pytest.mark.parametrize(("name", "chunks"), [("main", 3), ("small", 1)])
+def test_dataset_reports_its_chunk_count(two_datasets: TestClient, name: str, chunks: int) -> None:
+    response = two_datasets.get(f"/datasets/{name}")
+
+    assert response.json() == {"name": name, "chunks": chunks}
+
+
+@pytest.mark.parametrize(
+    ("body", "source"),
+    [({}, "sub/b.md"), ({"dataset": "main"}, "sub/b.md"), ({"dataset": "small"}, "wiki/c.md")],
+)
+def test_search_uses_the_requested_dataset(
+    two_datasets: TestClient, body: dict, source: str
+) -> None:
+    response = two_datasets.post("/search", json={"query": "gamma", "k": 1, **body})
+
+    assert [r["source"] for r in response.json()["results"]] == [source]
+
+
+def test_ask_reads_the_requested_dataset(two_datasets: TestClient) -> None:
+    response = two_datasets.post("/ask", json={"query": "q", "dataset": "small"})
+
+    assert response.json()["sources"] == [
+        {"doc_id": "c", "source_type": "wiki", "title": "Gamma notes"}
+    ]
+
+
+@pytest.mark.parametrize("path", ["/search", "/ask"])
+def test_unknown_dataset_is_not_found(two_datasets: TestClient, path: str) -> None:
+    response = two_datasets.post(path, json={"query": "gamma", "dataset": "nope"})
+
+    assert response.status_code == 404
+    assert two_datasets.get("/datasets/nope").status_code == 404
+
+
+def test_a_dataset_is_loaded_once_when_first_requested(
+    retriever: Retriever, docs: DocStore
+) -> None:
+    loads: list[str] = []
+
+    def load() -> Dataset:
+        loads.append("small")
+        return Dataset(retriever, docs)
+
+    client = TestClient(
+        create_app(retriever, docs, search_then_answer("gamma"), "main", {"small": load})
+    )
+    assert loads == []
+
+    for _ in range(2):
+        client.post("/search", json={"query": "gamma", "dataset": "small"})
+
+    assert loads == ["small"]
+
+
+def test_dataset_that_cannot_be_loaded_is_reported(retriever: Retriever, docs: DocStore) -> None:
+    def load() -> Dataset:
+        raise ValueError("no documents found")
+
+    client = TestClient(
+        create_app(retriever, docs, search_then_answer("gamma"), "main", {"empty": load})
+    )
+
+    response = client.get("/datasets/empty")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Cannot load dataset empty: no documents found"

@@ -3,19 +3,16 @@ services:
     build: .
     ports:
       - "8000:8000"
-    # By default, the app searches the sample documents built into the image. With
-    # TECHRAG_SUBSET=<name> (see .env.example), it searches data/subsets/<name> using the index in
-    # .index/<name>. In Compose, ${VAR:+text} is "text" only if VAR is set, and ${VAR:-text} is
-    # VAR's value, or "text" if it is not set.
     command:
       # Ollama runs on the host, not in a container.
       - --ollama-url
       - http://host.docker.internal:11434
-      # These override --subset and --index-dir in the Dockerfile's ENTRYPOINT.
-      - --subset
-      - ${TECHRAG_SUBSET:+data/subsets/}${TECHRAG_SUBSET:-data/quicktest}
-      - --index-dir
-      - ${TECHRAG_SUBSET:+host-index/}${TECHRAG_SUBSET:-.index/quicktest}
+      # Besides the sample documents built into the image, offer each subset in data/subsets/ that
+      # has an index of the same name in .index/.
+      - --subsets-dir
+      - data/subsets
+      - --indexes-dir
+      - host-index
     volumes:
       - ./data/subsets:/app/data/subsets:ro
       # Not at /app/.index, which would hide the sample index built into the image.

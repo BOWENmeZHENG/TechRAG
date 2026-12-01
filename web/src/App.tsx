@@ -2,18 +2,18 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ApiError,
   ask,
-  getHealth,
+  getDataset,
+  getDatasets,
   search,
   type AskResponse,
   type Document,
-  type HealthResponse,
   type Mode,
   type Source,
 } from './api.ts'
 
 type Status =
   | { state: 'loading' }
-  | { state: 'ready'; health: HealthResponse }
+  | { state: 'ready'; chunks: number }
   | { state: 'down'; message: string }
 
 type Action = 'ask' | 'search'
@@ -30,6 +30,17 @@ const MODES: { value: Mode; label: string }[] = [
   { value: 'bm25', label: 'BM25 (keywords)' },
   { value: 'hybrid', label: 'Hybrid' },
 ]
+
+const BENCHMARK_EXAMPLE =
+  'When is the 48-hour throughput and latency benchmark on the dedicated pool due to be completed?'
+
+/** The question shown in the empty question box, by dataset. */
+const EXAMPLES: Record<string, string> = {
+  quicktest: 'What is our parental leave policy?',
+  dev_1000: BENCHMARK_EXAMPLE,
+  dev_2000: BENCHMARK_EXAMPLE,
+  dev_4000: BENCHMARK_EXAMPLE,
+}
 
 /** Why the agent was made to answer, by the response's `stop`. */
 const STOP_NOTES: Record<Exclude<AskResponse['stop'], 'answered'>, string> = {
@@ -90,6 +101,9 @@ function SourceList({ sources }: { sources: Source[] }) {
 
 function App() {
   const [status, setStatus] = useState<Status>({ state: 'loading' })
+  const [datasets, setDatasets] = useState<string[]>([])
+  // Undefined until the server has listed its datasets.
+  const [dataset, setDataset] = useState<string>()
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<Mode>('hybrid')
   const [k, setK] = useState(5)
@@ -98,13 +112,28 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getHealth(controller.signal)
-      .then((health) => setStatus({ state: 'ready', health }))
+    getDatasets(controller.signal)
+      .then((list) => {
+        setDatasets(list.datasets)
+        setDataset(list.default)
+      })
       .catch((e: Error) => {
         if (e.name !== 'AbortError') setStatus({ state: 'down', message: e.message })
       })
     return () => controller.abort()
   }, [])
+
+  // Have the server load the selected dataset now, and show its size.
+  useEffect(() => {
+    if (dataset === undefined) return
+    const controller = new AbortController()
+    getDataset(dataset, controller.signal)
+      .then((info) => setStatus({ state: 'ready', chunks: info.chunks }))
+      .catch((e: Error) => {
+        if (e.name !== 'AbortError') setStatus({ state: 'down', message: e.message })
+      })
+    return () => controller.abort()
+  }, [dataset])
 
   // Cancel any request still running when the page unmounts.
   useEffect(() => () => inflight.current?.abort(), [])
@@ -121,10 +150,10 @@ function App() {
 
     try {
       if (action === 'ask') {
-        const reply = await ask({ query: trimmed, mode }, controller.signal)
+        const reply = await ask({ query: trimmed, mode, dataset }, controller.signal)
         setOutcome({ state: 'answered', reply })
       } else {
-        const res = await search({ query: trimmed, k, mode }, controller.signal)
+        const res = await search({ query: trimmed, k, mode, dataset }, controller.signal)
         setOutcome({ state: 'searched', results: res.results })
       }
     } catch (e) {
@@ -134,6 +163,16 @@ function App() {
         message: e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong',
       })
     }
+  }
+
+  function selectDataset(name: string) {
+    // Nothing would reload, so the status would stay at "loading".
+    if (name === dataset) return
+    // Results from the previous dataset would be misleading.
+    inflight.current?.abort()
+    setOutcome({ state: 'idle' })
+    setStatus({ state: 'loading' })
+    setDataset(name)
   }
 
   function onSubmit(e: FormEvent) {
@@ -150,8 +189,9 @@ function App() {
         <h1>TechRAG</h1>
         <p className="tagline">Ask questions about technical documentation.</p>
         <p className={`status ${status.state}`} role="status">
-          {status.state === 'loading' && 'Connecting…'}
-          {status.state === 'ready' && `${status.health.chunks} chunks indexed`}
+          {status.state === 'loading' &&
+            (dataset === undefined ? 'Connecting…' : 'Loading dataset…')}
+          {status.state === 'ready' && `${status.chunks} chunks indexed`}
           {status.state === 'down' && status.message}
         </p>
       </header>
@@ -163,7 +203,7 @@ function App() {
         <textarea
           id="query"
           rows={2}
-          placeholder="What is our parental leave policy?"
+          placeholder={EXAMPLES[dataset ?? ''] ?? 'Ask a question'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -175,6 +215,20 @@ function App() {
         />
 
         <div className="controls">
+          <label>
+            Dataset
+            <select
+              value={dataset ?? ''}
+              disabled={datasets.length === 0}
+              onChange={(e) => selectDataset(e.target.value)}
+            >
+              {datasets.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             Mode
             <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
