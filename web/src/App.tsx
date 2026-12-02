@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import Markdown, { type Components } from 'react-markdown'
 import {
   ApiError,
   ask,
@@ -49,6 +50,15 @@ const STOP_NOTES: Record<Exclude<AskResponse['stop'], 'answered'>, string> = {
   empty: 'the model sent an empty reply',
 }
 
+/** Links in a model's answer open in a new tab, without handing it the opener. */
+const MARKDOWN_COMPONENTS: Components = {
+  a: ({ href, title, children }) => (
+    <a href={href} title={title} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ),
+}
+
 function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
@@ -65,7 +75,13 @@ function Answer({ reply }: { reply: AskResponse }) {
           The agent had to answer before it was done: {STOP_NOTES[reply.stop]}.
         </p>
       )}
-      <p className="answer">{reply.answer || '(the model gave no answer)'}</p>
+      {reply.answer ? (
+        <div className="answer">
+          <Markdown components={MARKDOWN_COMPONENTS}>{reply.answer}</Markdown>
+        </div>
+      ) : (
+        <p className="empty">(the model gave no answer)</p>
+      )}
       <h2>Documents seen</h2>
       <DocumentList documents={reply.sources} />
     </>

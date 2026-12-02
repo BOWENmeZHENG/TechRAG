@@ -170,9 +170,65 @@ button:disabled {
 }
 
 .answer {
-  margin: 0;
   color: var(--text-h);
-  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.answer > :first-child {
+  margin-top: 0;
+}
+
+.answer > :last-child {
+  margin-bottom: 0;
+}
+
+.answer p,
+.answer ul,
+.answer ol,
+.answer pre,
+.answer blockquote {
+  margin: 0 0 0.75rem;
+}
+
+.answer ul,
+.answer ol {
+  padding-left: 1.5rem;
+}
+
+.answer h1,
+.answer h2,
+.answer h3,
+.answer h4 {
+  margin: 1rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.answer a {
+  color: var(--accent);
+}
+
+.answer code {
+  padding: 0.1em 0.3em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 0.875em var(--mono);
+}
+
+.answer pre {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+
+.answer pre code {
+  padding: 0;
+  border: 0;
+}
+
+.answer blockquote {
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--border);
 }
 
 .meta,
