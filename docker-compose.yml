@@ -1,6 +1,8 @@
 services:
   techrag:
     build: .
+    # Published by CI/CD; `docker compose pull` fetches it instead of building.
+    image: ghcr.io/bowenmezheng/techrag-api:latest
     ports:
       - "8000:8000"
     command:
@@ -23,6 +25,7 @@ services:
 
   web:
     build: ./web
+    image: ghcr.io/bowenmezheng/techrag-web:latest
     ports:
       - "8080:8080"
     depends_on:

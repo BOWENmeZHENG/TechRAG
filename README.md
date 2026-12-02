@@ -1,5 +1,7 @@
 # TechRAG
 
+[![CI/CD](https://github.com/BOWENmeZHENG/TechRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/BOWENmeZHENG/TechRAG/actions/workflows/ci.yml)
+
 **Agentic retrieval-augmented generation for enterprise search.** Instead of retrieving once, a
 reasoning LLM directs its own research: it decides what to search for, which documents to read and
 when it has enough evidence to answer.
@@ -22,7 +24,8 @@ reported results use an off-the-shelf `qwen3.5:9b`. Scores come from an LLM judg
   be compared in a browser, and DVC versions the data subsets and search indexes in S3, linking each
   result to the data behind it.
 - **Containerized deployment:** an app for the agent built with FastAPI, React and nginx, run with
-  Docker Compose and smoke-tested in GitHub Actions CI.
+  Docker Compose. GitHub Actions tests and smoke-tests it, then publishes multi-architecture
+  (amd64 and arm64) images to GitHub Container Registry after every merge to `main`.
 
 **Tech stack:** Python · FastAPI · React · TypeScript · Docker · CI/CD with GitHub Actions · MLflow · DVC · AWS
 
@@ -210,6 +213,33 @@ To search a benchmark subset, pick it from the **Dataset** menu, or set `dataset
 the same name in `.index/`: build both (see [Running the project](#running-the-project)) or pull them
 with DVC (see [Experiment tracking](#experiment-tracking)). They are read from your machine, not
 built into the image. After adding or rebuilding one, run `docker compose restart techrag`.
+
+### Run the published images
+
+Every merge to `main` that passes the tests and the smoke test is published to GitHub Container
+Registry as [techrag-api](https://github.com/BOWENmeZHENG/TechRAG/pkgs/container/techrag-api) and
+[techrag-web](https://github.com/BOWENmeZHENG/TechRAG/pkgs/container/techrag-web), for amd64 and
+arm64. To run the app without cloning the repository or building anything, download
+[docker-compose.yml](docker-compose.yml) into an empty folder, with Ollama running and the model
+pulled, and run:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Then open `http://localhost:8080`. This searches the sample documents built into the image; the
+benchmark subsets need the repository's `data/` and `.index/` folders (see above).
+
+Each image has these tags:
+
+| Tag | Meaning |
+| --- | --- |
+| `latest` | The newest build of `main` |
+| `sha-<commit>` | The build of one specific commit |
+| `1.2.3`, `1.2` | A release, published when a `v1.2.3` git tag is pushed |
+
+To use a fixed version, change the tag in `image:` in the compose file.
 
 Other common commands:
 
