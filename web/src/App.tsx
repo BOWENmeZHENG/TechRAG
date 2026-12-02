@@ -49,10 +49,17 @@ const STOP_NOTES: Record<Exclude<AskResponse['stop'], 'answered'>, string> = {
   empty: 'the model sent an empty reply',
 }
 
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
+}
+
 function Answer({ reply }: { reply: AskResponse }) {
   return (
     <>
       <h2>Answer</h2>
+      <p className="meta">
+        Researched in {plural(reply.steps, 'step')} · {plural(reply.sources.length, 'document')} seen
+      </p>
       {reply.stop !== 'answered' && (
         <p className="note">
           The agent had to answer before it was done: {STOP_NOTES[reply.stop]}.
