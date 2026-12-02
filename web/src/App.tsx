@@ -70,6 +70,44 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
 }
 
+function formatElapsed(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
+}
+
+/** Shown while a request runs; mounts when it starts, so the clock starts at zero. */
+function Pending({ action, onCancel }: { action: Action; onCancel: () => void }) {
+  const [seconds, setSeconds] = useState(0)
+
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  return (
+    <div className="pending">
+      <div className="pending-head">
+        <span className="spinner" aria-hidden="true" />
+        <span>
+          {action === 'ask' ? 'Researching… this can take a while.' : 'Searching…'}
+        </span>
+        {/* Hidden from screen readers so the live region isn't re-announced every second. */}
+        <span className="elapsed" aria-hidden="true">
+          {formatElapsed(seconds)}
+        </span>
+        <button type="button" className="secondary cancel" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      <div className="skeleton" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </div>
+    </div>
+  )
+}
+
 function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
@@ -218,6 +256,12 @@ function App() {
     }
   }
 
+  function cancel() {
+    // The aborted request ends quietly in run(), so reset the results here.
+    inflight.current?.abort()
+    setOutcome({ state: 'idle' })
+  }
+
   function selectDataset(name: string) {
     // Nothing would reload, so the status would stay at "loading".
     if (name === dataset) return
@@ -340,9 +384,7 @@ function App() {
 
       <section className="results" aria-live="polite" aria-busy={busy}>
         {outcome.state === 'loading' && (
-          <p className="pending">
-            {outcome.action === 'ask' ? 'Researching… this can take a while.' : 'Searching…'}
-          </p>
+          <Pending action={outcome.action} onCancel={cancel} />
         )}
         {outcome.state === 'error' && (
           <p className="error" role="alert">
