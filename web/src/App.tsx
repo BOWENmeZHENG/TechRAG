@@ -32,15 +32,26 @@ const MODES: { value: Mode; label: string }[] = [
   { value: 'hybrid', label: 'Hybrid' },
 ]
 
-const BENCHMARK_EXAMPLE =
-  'When is the 48-hour throughput and latency benchmark on the dedicated pool due to be completed?'
+// The three benchmark subsets share one question set, so they share these examples.
+const BENCHMARK_EXAMPLES = [
+  'When is the 48-hour throughput and latency benchmark on the dedicated pool due to be completed?',
+  'What are the default size limits for file uploads and total request size for the new multipart upload support on the OpenAI-compatible API endpoints?',
+  'What is the procedure for an emergency rollback of a Serving Runtime release (Hosted and Dedicated)?',
+  "What policy dimensions can Redwood's smart routing use to route requests?",
+]
 
-/** The question shown in the empty question box, by dataset. */
-const EXAMPLES: Record<string, string> = {
-  quicktest: 'What is our parental leave policy?',
-  dev_1000: BENCHMARK_EXAMPLE,
-  dev_2000: BENCHMARK_EXAMPLE,
-  dev_4000: BENCHMARK_EXAMPLE,
+/** Questions offered as one-click examples, by dataset. */
+const EXAMPLES: Record<string, string[]> = {
+  quicktest: [
+    'What is our parental leave policy?',
+    'How many vacation days do I get?',
+    'How do I roll back a bad release?',
+    'How fast must we respond to a SEV1?',
+    'My laptop was stolen, what should I do?',
+  ],
+  dev_1000: BENCHMARK_EXAMPLES,
+  dev_2000: BENCHMARK_EXAMPLES,
+  dev_4000: BENCHMARK_EXAMPLES,
 }
 
 /** Why the agent was made to answer, by the response's `stop`. */
@@ -132,6 +143,8 @@ function App() {
   const [k, setK] = useState(5)
   const [outcome, setOutcome] = useState<Outcome>({ state: 'idle' })
   const inflight = useRef<AbortController | null>(null)
+  const queryBox = useRef<HTMLTextAreaElement>(null)
+  const examplesMenu = useRef<HTMLDetailsElement>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -157,6 +170,23 @@ function App() {
       })
     return () => controller.abort()
   }, [dataset])
+
+  // The example list is a popover: close it on a click anywhere outside it, or on Escape.
+  useEffect(() => {
+    function close(e: Event) {
+      const menu = examplesMenu.current
+      if (!menu?.open) return
+      if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return
+      if (e.type === 'pointerdown' && menu.contains(e.target as Node)) return
+      menu.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [])
 
   // Cancel any request still running when the page unmounts.
   useEffect(() => () => inflight.current?.abort(), [])
@@ -198,11 +228,18 @@ function App() {
     setDataset(name)
   }
 
+  function fillExample(question: string) {
+    setQuery(question)
+    if (examplesMenu.current) examplesMenu.current.open = false
+    queryBox.current?.focus()
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     void run('ask')
   }
 
+  const examples = EXAMPLES[dataset ?? ''] ?? []
   const busy = outcome.state === 'loading'
   const canSubmit = query.trim() !== '' && !busy
 
@@ -223,19 +260,37 @@ function App() {
         <label className="visually-hidden" htmlFor="query">
           Question
         </label>
-        <textarea
-          id="query"
-          rows={2}
-          placeholder={EXAMPLES[dataset ?? ''] ?? 'Ask a question'}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault()
-              if (canSubmit) void run('ask')
-            }
-          }}
-        />
+        <div className="query-row">
+          <textarea
+            id="query"
+            ref={queryBox}
+            rows={2}
+            placeholder="Ask a question"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault()
+                if (canSubmit) void run('ask')
+              }
+            }}
+          />
+
+          {examples.length > 0 && (
+            <details className="examples" ref={examplesMenu}>
+              <summary>Try an example</summary>
+              <ul>
+                {examples.map((question) => (
+                  <li key={question}>
+                    <button type="button" className="example" onClick={() => fillExample(question)}>
+                      {question}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
 
         <div className="controls">
           <label>
