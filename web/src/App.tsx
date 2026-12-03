@@ -170,10 +170,44 @@ function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`
 }
 
+/** Copies `text` to the clipboard; `label` says what, for screen readers. */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setState('copied')
+    } catch {
+      // Unavailable outside a secure context, or if the browser denies it.
+      setState('failed')
+    }
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setState('idle'), 1500)
+  }
+
+  return (
+    <>
+      <button type="button" className="secondary copy" aria-label={`Copy ${label}`} onClick={() => void copy()}>
+        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy'}
+      </button>
+      <span className="visually-hidden" role="status">
+        {state === 'copied' ? 'Copied to clipboard' : ''}
+      </span>
+    </>
+  )
+}
+
 function Answer({ reply }: { reply: AskResponse }) {
   return (
     <>
-      <h2>Answer</h2>
+      <div className="section-head">
+        <h2>Answer</h2>
+        {reply.answer && <CopyButton text={reply.answer} label="answer" />}
+      </div>
       <p className="meta">
         Researched in {plural(reply.steps, 'step')} · {plural(reply.sources.length, 'document')} seen
       </p>
@@ -221,6 +255,7 @@ function SourceList({ sources }: { sources: Source[] }) {
           <div className="source-head">
             <span className="source-path">{s.source}</span>
             <span className="source-score">{s.score.toFixed(3)}</span>
+            <CopyButton text={s.text} label="passage" />
           </div>
           <p className="source-text">{s.text}</p>
         </li>
