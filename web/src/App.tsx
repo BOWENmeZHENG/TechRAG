@@ -32,6 +32,9 @@ const MODES: { value: Mode; label: string; short: string }[] = [
   { value: 'hybrid', label: 'Hybrid', short: 'Hybrid' },
 ]
 
+/** The shortcut in the question box that asks; Cmd or Ctrl both work, so show the local one. */
+const SUBMIT_KEYS = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘↵' : 'Ctrl+↵'
+
 // The three benchmark subsets share one question set, so they share these examples.
 const BENCHMARK_EXAMPLES = [
   'When is the 48-hour throughput and latency benchmark on the dedicated pool due to be completed?',
@@ -382,8 +385,9 @@ function App() {
             <button type="button" className="secondary" disabled={!canSubmit} onClick={() => void run('search')}>
               Search only
             </button>
-            <button type="submit" disabled={!canSubmit}>
+            <button type="submit" disabled={!canSubmit} title={`Ask (${SUBMIT_KEYS})`}>
               Ask
+              <kbd aria-hidden="true">{SUBMIT_KEYS}</kbd>
             </button>
           </div>
         </div>

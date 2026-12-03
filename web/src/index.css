@@ -231,6 +231,22 @@ button {
   cursor: pointer;
 }
 
+button kbd {
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.35rem;
+  font: 0.75rem var(--sans);
+  border: 1px solid rgb(255 255 255 / 0.4);
+  border-radius: 0.25rem;
+  opacity: 0.85;
+}
+
+/* A phone has no keyboard shortcut to hint at. */
+@media (hover: none) {
+  button kbd {
+    display: none;
+  }
+}
+
 button.secondary {
   color: var(--text-h);
   background: transparent;
