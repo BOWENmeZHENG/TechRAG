@@ -26,10 +26,10 @@ type Outcome =
   | { state: 'answered'; reply: AskResponse }
   | { state: 'searched'; results: Source[] }
 
-const MODES: { value: Mode; label: string }[] = [
-  { value: 'dense', label: 'Dense (embeddings)' },
-  { value: 'bm25', label: 'BM25 (keywords)' },
-  { value: 'hybrid', label: 'Hybrid' },
+const MODES: { value: Mode; label: string; short: string }[] = [
+  { value: 'dense', label: 'Dense (embeddings)', short: 'Dense' },
+  { value: 'bm25', label: 'BM25 (keywords)', short: 'BM25' },
+  { value: 'hybrid', label: 'Hybrid', short: 'Hybrid' },
 ]
 
 // The three benchmark subsets share one question set, so they share these examples.
@@ -209,14 +209,14 @@ function App() {
     return () => controller.abort()
   }, [dataset])
 
-  // The example list is a popover: close it on a click anywhere outside it, or on Escape.
+  // Menus are popovers: close one on a click anywhere outside it, or on Escape.
   useEffect(() => {
     function close(e: Event) {
-      const menu = examplesMenu.current
-      if (!menu?.open) return
-      if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return
-      if (e.type === 'pointerdown' && menu.contains(e.target as Node)) return
-      menu.open = false
+      for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.menu[open]')) {
+        if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') continue
+        if (e.type === 'pointerdown' && menu.contains(e.target as Node)) continue
+        menu.open = false
+      }
     }
     document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', close)
@@ -321,9 +321,9 @@ function App() {
           />
 
           {examples.length > 0 && (
-            <details className="examples" ref={examplesMenu}>
+            <details className="menu" ref={examplesMenu}>
               <summary>Try an example</summary>
-              <ul>
+              <ul className="menu-panel example-list">
                 {examples.map((question) => (
                   <li key={question}>
                     <button type="button" className="example" onClick={() => fillExample(question)}>
@@ -351,27 +351,34 @@ function App() {
               ))}
             </select>
           </label>
-          <label>
-            Mode
-            <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
-              {MODES.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Search results
-            <input
-              type="number"
-              min={1}
-              max={20}
-              value={k}
-              onChange={(e) => setK(Math.min(20, Math.max(1, Math.trunc(Number(e.target.value)) || 1)))}
-            />
-          </label>
           <div className="actions">
+            <details className="menu">
+              <summary>
+                Advanced <span className="advanced-value">· {MODES.find((m) => m.value === mode)?.short}</span>
+              </summary>
+              <div className="menu-panel advanced-panel">
+                <label>
+                  Retrieval mode
+                  <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+                    {MODES.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Results for Search only
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={k}
+                    onChange={(e) => setK(Math.min(20, Math.max(1, Math.trunc(Number(e.target.value)) || 1)))}
+                  />
+                </label>
+              </div>
+            </details>
             <button type="button" className="secondary" disabled={!canSubmit} onClick={() => void run('search')}>
               Search only
             </button>
