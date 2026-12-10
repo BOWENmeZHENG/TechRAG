@@ -30,3 +30,25 @@ services:
       - "8080:8080"
     depends_on:
       - techrag
+
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: techrag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-techrag}
+      POSTGRES_DB: techrag
+    ports:
+      # Only this computer can connect: the default password is not safe to expose to a network.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18 keeps its data below this directory; the older .../data path stops it starting.
+      - techrag-db-data:/var/lib/postgresql
+    healthcheck:
+      # -h checks over the network, which the temporary server used for first-time setup ignores.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "techrag", "-d", "techrag"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  techrag-db-data:
