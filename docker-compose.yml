@@ -32,6 +32,9 @@ services:
       - techrag
 
   db:
+    # Opt-in: only needed for Storing eval results. 
+    # Start it with: `docker compose --profile eval up -d`
+    profiles: ["eval"]
     image: postgres:18
     environment:
       POSTGRES_USER: techrag
