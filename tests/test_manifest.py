@@ -16,7 +16,7 @@ from techrag.reasoning.harness import data_config, index_version, run_metadata, 
 
 
 def _config(**overrides) -> RunConfig:
-    return RunConfig(metadata=RunMetadata(run_name="r1"), **overrides)
+    return RunConfig(metadata=RunMetadata(run_name="r1"), **{"system": "agent", **overrides})
 
 
 def test_defaults_match_the_shared_config():
@@ -42,9 +42,9 @@ def test_system_round_trips_through_a_file(tmp_path: Path, system: str):
     assert RunConfig.load(path).system == system
 
 
-def test_manifest_without_a_system_still_loads():
-    config = RunConfig.model_validate({"metadata": {"run_name": "r"}})
-    assert config.system is None
+def test_system_is_required():
+    with pytest.raises(ValidationError, match="system"):
+        RunConfig.model_validate({"metadata": {"run_name": "r"}})
 
 
 def test_run_name_is_required():
@@ -58,7 +58,9 @@ def test_unknown_fields_are_rejected():
     with pytest.raises(ValidationError):
         AgentConfig(max_step=3)
     with pytest.raises(ValidationError):
-        RunConfig.model_validate({"metadata": {"run_name": "r"}, "retreival": {}})
+        RunConfig.model_validate(
+            {"metadata": {"run_name": "r"}, "system": "agent", "retreival": {}}
+        )
 
 
 @pytest.mark.parametrize(

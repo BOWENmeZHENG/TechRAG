@@ -135,9 +135,7 @@ class RunConfig(_Section):
     """
 
     metadata: RunMetadata
-    system: System | None = Field(
-        default=None, description="system evaluated; None in manifests saved without it"
-    )
+    system: System = Field(description="system evaluated")
     llm: LLMConfig = Field(default_factory=LLMConfig)
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
