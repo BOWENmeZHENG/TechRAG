@@ -760,6 +760,7 @@ def main() -> None:
     try:
         config = RunConfig(
             metadata=run_metadata(args.run_name or args.output.stem),
+            system="agent",
             llm=LLMConfig(model_name=args.llm, num_ctx=NUM_CTX),
             retrieval=RetrievalConfig(
                 mode=args.mode,
