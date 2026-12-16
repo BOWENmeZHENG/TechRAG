@@ -47,18 +47,19 @@ def load_questions(conn: psycopg.Connection, path: Path) -> None:
         cur.executemany(sql, rows)
 
 
-def load_runs(conn: psycopg.Connection, manifest_path: Path) -> int | None:
+def load_runs(conn: psycopg.Connection, manifest_path: Path) -> int:
     """Insert the run described by ``manifest_path`` into the ``runs`` table.
 
     A run whose ``run_name`` is already in the table is left unchanged, even if the manifest now
-    holds different settings. Nothing is committed here; that is up to the caller.
+    holds different settings, and the returned ID is that of the existing row. Nothing is
+    committed here; that is up to the caller.
 
     Args:
         conn: Open connection to the database.
         manifest_path: A run's manifest, the ``.manifest.json`` file saved next to its results.
 
     Returns:
-        The ``run_id`` of the new row, or None if the run name was already loaded.
+        The ``run_id`` of the row with this run name, whether it was just inserted or not.
 
     Raises:
         OSError: If ``manifest_path`` cannot be read.
@@ -94,15 +95,42 @@ def load_runs(conn: psycopg.Connection, manifest_path: Path) -> int | None:
     """
     with conn.cursor() as cur:
         cur.execute(sql, row)
-        inserted = cur.fetchone()
-    return inserted[0] if inserted else None
+        found = cur.fetchone()
+        if found is None:
+            # The insert was skipped, so read the ID of the row that already has this name.
+            cur.execute("SELECT run_id FROM runs WHERE run_name = %(run_name)s", row)
+            found = cur.fetchone()
+    return found[0]
 
+
+def load_results(conn: psycopg.Connection, results_path: Path, run_id: int) -> None:
+    sql = """
+        INSERT INTO results (
+            -- TODO: column names, from schema.sql
+        )
+        VALUES (
+            -- TODO: one %(name)s for each column, in the same order
+        )
+        ON CONFLICT (/* TODO: primary key columns */) DO NOTHING
+    """
+    rows = []
+    for line in results_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        verdict = ...  # TODO: the nested dict, or something safe if it's None
+        row = {
+            # TODO: combine record, verdict and run_id
+            # TODO: replace trace with a JSON string
+        }
+        # TODO: make sure every verdict column has a key, even with no verdict
+        rows.append(row)
+
+    with conn.cursor() as cur:
+        ...  # TODO: insert all the rows    
 
 if __name__ == "__main__":
     with psycopg.connect(DB_URL) as conn:
         # load_questions(conn, Path("data/subsets/dev_1000/questions.jsonl"))
         run_id = load_runs(conn, Path("eval/agent4k_q500.manifest.json"))
-        if run_id is None:
-            print("Run already loaded; nothing inserted")
-        else:
-            print(f"Inserted run_id: {run_id}")
+        print(f"run_id: {run_id}")
