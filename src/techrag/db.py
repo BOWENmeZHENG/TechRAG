@@ -1,3 +1,9 @@
+"""Load benchmark questions and run manifests into the Postgres evaluation database.
+
+The tables are defined in ``db/schema.sql``. The database is the one named by ``DATABASE_URL``,
+or the local development database if that is not set.
+"""
+
 import json
 import os
 from pathlib import Path
@@ -26,7 +32,7 @@ def load_questions(conn: psycopg.Connection, path: Path) -> None:
     """
     sql = """
         INSERT INTO questions (
-            question_id, question_type, question, 
+            question_id, question_type, question,
             expected_doc_ids, gold_answer, answer_facts
         )
         VALUES (
@@ -42,7 +48,23 @@ def load_questions(conn: psycopg.Connection, path: Path) -> None:
 
 
 def load_runs(conn: psycopg.Connection, manifest_path: Path) -> int | None:
-    """Insert the run for a results file. Return its run_id, or None if already loaded."""
+    """Insert the run described by ``manifest_path`` into the ``runs`` table.
+
+    A run whose ``run_name`` is already in the table is left unchanged, even if the manifest now
+    holds different settings. Nothing is committed here; that is up to the caller.
+
+    Args:
+        conn: Open connection to the database.
+        manifest_path: A run's manifest, the ``.manifest.json`` file saved next to its results.
+
+    Returns:
+        The ``run_id`` of the new row, or None if the run name was already loaded.
+
+    Raises:
+        OSError: If ``manifest_path`` cannot be read.
+        ValueError: If the file is not a valid manifest.
+        psycopg.Error: If the database rejects the insert.
+    """
     cfg = RunConfig.load(manifest_path)
     row = {
         "run_name": cfg.metadata.run_name,
@@ -57,11 +79,30 @@ def load_runs(conn: psycopg.Connection, manifest_path: Path) -> int | None:
         "subset_name": cfg.data.subset_name,
         "manifest": cfg.model_dump_json(),
     }
-    # TODO: INSERT ... ON CONFLICT (run_name) DO NOTHING RETURNING run_id
-    # TODO: execute it, fetch the row, return the run_id (or None)
+    sql = """
+        INSERT INTO runs (
+            run_name, system, git_sha, run_at, model_name, retrieval_mode,
+            retrieval_top_k, embedding_model, max_agent_steps, subset_name, manifest
+        )
+        VALUES (
+            %(run_name)s, %(system)s, %(git_sha)s, %(run_at)s, %(model_name)s,
+            %(retrieval_mode)s, %(retrieval_top_k)s,
+            %(embedding_model)s, %(max_agent_steps)s, %(subset_name)s, %(manifest)s
+        )
+        ON CONFLICT (run_name) DO NOTHING
+        RETURNING run_id
+    """
+    with conn.cursor() as cur:
+        cur.execute(sql, row)
+        inserted = cur.fetchone()
+    return inserted[0] if inserted else None
 
 
 if __name__ == "__main__":
     with psycopg.connect(DB_URL) as conn:
         # load_questions(conn, Path("data/subsets/dev_1000/questions.jsonl"))
-        load_runs(conn, Path("eval/agent4k_q500.manifest.json"))
+        run_id = load_runs(conn, Path("eval/agent4k_q500.manifest.json"))
+        if run_id is None:
+            print("Run already loaded; nothing inserted")
+        else:
+            print(f"Inserted run_id: {run_id}")
