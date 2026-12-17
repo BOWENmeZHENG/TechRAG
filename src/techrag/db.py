@@ -1,4 +1,4 @@
-"""Load benchmark questions and run manifests into the Postgres evaluation database.
+"""Load benchmark questions, run manifests and results into the Postgres evaluation database.
 
 The tables are defined in ``db/schema.sql``. The database is the one named by ``DATABASE_URL``,
 or the local development database if that is not set.
@@ -104,33 +104,74 @@ def load_runs(conn: psycopg.Connection, manifest_path: Path) -> int:
 
 
 def load_results(conn: psycopg.Connection, results_path: Path, run_id: int) -> None:
+    """Insert the per-question results in ``results_path`` into the ``results`` table.
+
+    A result already in the table for this run and question is left unchanged, even if the
+    file now holds different scores. Nothing is committed here; that is up to the caller.
+
+    Args:
+        conn: Open connection to the database.
+        results_path: JSON Lines file with one result per question.
+        run_id: ID of the run that produced the results, as returned by ``load_runs``.
+
+    Raises:
+        OSError: If ``results_path`` cannot be read.
+        ValueError: If a line is not valid JSON.
+        KeyError: If a line lacks a required field.
+        psycopg.Error: If the database rejects the insert, for example because a question
+            is not in the ``questions`` table.
+    """
     sql = """
         INSERT INTO results (
-            -- TODO: column names, from schema.sql
+            run_id, question_id, answer, sources, gold_found, answer_seconds,
+            facts_met, prohibitions, contradiction, reason, correctness,
+            completeness, score, error, steps, tokens, stop, trace
         )
         VALUES (
-            -- TODO: one %(name)s for each column, in the same order
+            %(run_id)s, %(question_id)s, %(answer)s, 
+            %(sources)s, %(gold_found)s, %(answer_seconds)s,
+            %(facts_met)s, %(prohibitions)s, %(contradiction)s, %(reason)s, %(correctness)s,
+            %(completeness)s, %(score)s, %(error)s, %(steps)s, %(tokens)s, %(stop)s, %(trace)s
         )
-        ON CONFLICT (/* TODO: primary key columns */) DO NOTHING
+        ON CONFLICT (run_id, question_id) DO NOTHING
     """
     rows = []
     for line in results_path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         record = json.loads(line)
-        verdict = ...  # TODO: the nested dict, or something safe if it's None
+        verdict = record["verdict"] if record["verdict"] is not None else {}
         row = {
-            # TODO: combine record, verdict and run_id
-            # TODO: replace trace with a JSON string
+            # Required fields use [] so a missing one raises a KeyError that names it.
+            # This matters most for trace: json.dumps(None) is the string "null", which
+            # Postgres stores as a JSON null that NOT NULL accepts.
+            "run_id": run_id,
+            "question_id": record["question_id"],
+            "answer": record["answer"],
+            "sources": record["sources"],
+            "gold_found": record.get("gold_found"),
+            "answer_seconds": record["answer_seconds"],
+            "facts_met": verdict.get("facts_met"),
+            "prohibitions": verdict.get("prohibitions"),
+            "contradiction": verdict.get("contradiction"),
+            "reason": verdict.get("reason"),
+            "correctness": verdict.get("correctness"),
+            "completeness": verdict.get("completeness"),
+            "score": verdict.get("score"),
+            "error": record.get("error"),
+            "steps": record["steps"],
+            "tokens": record["tokens"],
+            "stop": record["stop"],
+            "trace": json.dumps(record["trace"]),
         }
-        # TODO: make sure every verdict column has a key, even with no verdict
         rows.append(row)
 
     with conn.cursor() as cur:
-        ...  # TODO: insert all the rows    
+        cur.executemany(sql, rows)
+
 
 if __name__ == "__main__":
     with psycopg.connect(DB_URL) as conn:
-        # load_questions(conn, Path("data/subsets/dev_1000/questions.jsonl"))
+        load_questions(conn, Path("data/subsets/dev_4000/questions.jsonl"))
         run_id = load_runs(conn, Path("eval/agent4k_q500.manifest.json"))
-        print(f"run_id: {run_id}")
+        load_results(conn, Path("eval/agent4k_q500.jsonl"), run_id=run_id)
