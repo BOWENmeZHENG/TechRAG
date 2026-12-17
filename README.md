@@ -27,7 +27,7 @@ reported results use an off-the-shelf `qwen3.5:9b`. Scores come from an LLM judg
   Docker Compose. GitHub Actions tests and smoke-tests it, then publishes multi-architecture
   (amd64 and arm64) images to GitHub Container Registry after every merge to `main`.
 
-**Tech stack:** Python · FastAPI · React · TypeScript · Docker · CI/CD with GitHub Actions · MLflow · DVC · AWS
+**Tech stack:** Python · FastAPI · React · TypeScript · Docker · CI/CD with GitHub Actions · MLflow · DVC · PostgreSQL · AWS
 
 ## Workflow
 
@@ -84,7 +84,7 @@ What you need depends on what you run:
 | --- | --- |
 | uv and Python 3.12+ (uv can download Python for you) | Everything run with `uv run` |
 | Ollama, installed and running | The agent, the baseline, the judge and the containerized app |
-| Docker with Compose | The containerized app |
+| Docker with Compose | The containerized app and the evaluation database |
 | AWS credentials | Pulling or pushing data with DVC |
 
 Install the dependencies, the `techrag-*` commands and the dev tools (pytest, ruff):
@@ -180,6 +180,32 @@ uv run --group data dvc diff         # data added, modified or deleted since the
 uv run --group data dvc params diff  # settings in params.yaml changed since the last git commit
 uv run --group data dvc dag          # the pipeline's stages and how they depend on each other
 ```
+
+## Evaluation database
+
+Questions, runs and per-question results can be loaded into PostgreSQL and compared with SQL. The
+tables are defined in [db/schema.sql](db/schema.sql).
+
+Set a database password in `.env` (ignored by Git), as `PGPASSWORD=<your password>`;
+[.env.example](.env.example) shows the format. Then start the database, and create the tables the
+first time:
+
+```sh
+docker compose up -d --wait db
+docker compose exec -T db psql -U techrag < db/schema.sql
+```
+
+Load a run by giving its manifest. The results file with the same name must be next to it:
+
+```sh
+uv run --env-file .env --group db python -m techrag.db eval/agent2k_q500.manifest.json
+```
+
+Loading a run again adds nothing and leaves existing rows unchanged. Use `--questions` to choose
+the questions file, and set `DATABASE_URL` to use a different database.
+
+Open a SQL shell with `docker compose exec db psql -U techrag`. The data is kept in a Docker
+volume, which `docker compose down -v` deletes.
 
 ## Docker
 
