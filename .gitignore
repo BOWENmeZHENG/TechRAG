@@ -235,3 +235,5 @@ data/external/*
 mlruns/
 mlflow.db
 mlartifacts/
+# Claude
+CLAUDE.local.md

@@ -28,7 +28,7 @@ from techrag.reasoning.metrics import agent_trace, flatten_metrics, log_results
 
 def _config(**overrides) -> RunConfig:
     meta = RunMetadata(run_name="r1", git_sha="abc123", author="Ada")
-    return RunConfig(metadata=meta, **overrides)
+    return RunConfig(metadata=meta, **{"system": "agent", **overrides})
 
 
 def _record(qid, qtype, met, gold=1.0, **extra) -> Record:

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 INDEX_DIR = Path(".index/dev")
 Mode = Literal["dense", "bm25", "hybrid"]  # ranking methods
+System = Literal["baseline", "agent"]  # what answers the questions
 
 # Benchmark
 SUBSET_DIR = Path("data/subsets/dev")
@@ -134,6 +135,7 @@ class RunConfig(_Section):
     """
 
     metadata: RunMetadata
+    system: System = Field(description="system evaluated")
     llm: LLMConfig = Field(default_factory=LLMConfig)
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
