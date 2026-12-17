@@ -4,6 +4,7 @@ The tables are defined in ``db/schema.sql``. The database is the one named by ``
 or the local development database if that is not set.
 """
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -171,7 +172,21 @@ def load_results(conn: psycopg.Connection, results_path: Path, run_id: int) -> N
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Load one run and its results into Postgres.")
+    parser.add_argument("manifest", type=Path, help="path to the run's .manifest.json file")
+    parser.add_argument(
+        "--questions",
+        type=Path,
+        default=Path("data/subsets/dev_4000/questions.jsonl"),
+        help="questions file to load first (default: %(default)s)",
+    )
+    args = parser.parse_args()
+
+    results_path = args.manifest.with_name(
+        args.manifest.name.removesuffix(".manifest.json") + ".jsonl"
+    )
+
     with psycopg.connect(DB_URL) as conn:
-        load_questions(conn, Path("data/subsets/dev_4000/questions.jsonl"))
-        run_id = load_runs(conn, Path("eval/agent4k_q500.manifest.json"))
-        load_results(conn, Path("eval/agent4k_q500.jsonl"), run_id=run_id)
+        load_questions(conn, args.questions)
+        run_id = load_runs(conn, args.manifest)
+        load_results(conn, results_path, run_id)
