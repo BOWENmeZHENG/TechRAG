@@ -13,7 +13,7 @@ import psycopg
 
 from techrag.common.config import RunConfig
 
-DB_URL = os.environ.get("DATABASE_URL", "postgresql://techrag:techrag@127.0.0.1:5432/techrag")
+DB_URL = os.environ.get("DATABASE_URL", "postgresql://techrag@127.0.0.1:5432/techrag")
 
 
 def load_questions(conn: psycopg.Connection, path: Path) -> None:

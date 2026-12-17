@@ -38,10 +38,10 @@ services:
     image: postgres:18
     environment:
       POSTGRES_USER: techrag
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-techrag}
+      POSTGRES_PASSWORD: ${PGPASSWORD}
       POSTGRES_DB: techrag
     ports:
-      # Only this computer can connect: the default password is not safe to expose to a network.
+      # Only this computer can connect, so the database is not exposed to the network.
       - "127.0.0.1:5432:5432"
     volumes:
       # Postgres 18 keeps its data below this directory; the older .../data path stops it starting.

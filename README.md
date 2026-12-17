@@ -186,7 +186,9 @@ uv run --group data dvc dag          # the pipeline's stages and how they depend
 Questions, runs and per-question results can be loaded into PostgreSQL and compared with SQL. The
 tables are defined in [db/schema.sql](db/schema.sql).
 
-Start the database, and create the tables the first time:
+Set a database password in `.env` (ignored by Git), as `PGPASSWORD=<your password>`;
+[.env.example](.env.example) shows the format. Then start the database, and create the tables the
+first time:
 
 ```sh
 docker compose up -d --wait db
@@ -196,7 +198,7 @@ docker compose exec -T db psql -U techrag < db/schema.sql
 Load a run by giving its manifest. The results file with the same name must be next to it:
 
 ```sh
-uv run --group db python -m techrag.db eval/agent2k_q500.manifest.json
+uv run --env-file .env --group db python -m techrag.db eval/agent2k_q500.manifest.json
 ```
 
 Loading a run again adds nothing and leaves existing rows unchanged. Use `--questions` to choose
